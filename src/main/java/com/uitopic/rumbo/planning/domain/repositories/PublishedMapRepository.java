@@ -12,6 +12,9 @@ public interface PublishedMapRepository {
   record VisitorDestination(UUID id, UUID siteId, String siteName, UUID nodeId,
                             Integer floor, String kind, String name, String specialty) {}
 
+  /** Visitor catalog, or only the given administrator's published sites. */
+  List<com.uitopic.rumbo.planning.domain.model.valueobjects.PublishedSite> findPublishedSites(UUID ownerUserId);
+
   /** Returns the current published snapshot, never a draft or archived version. */
   Optional<PublishedMapSnapshot> findBySite(UUID siteId);
 

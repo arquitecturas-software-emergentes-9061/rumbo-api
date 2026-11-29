@@ -334,37 +334,57 @@ comes exclusively from the JWT. No request body or client-supplied user ID is re
 
 ## Notification center
 
-Communications stores one in-app notification per relevant platform event and exposes them to the account that
-receives them. Every endpoint requires a JWT, and the user ID comes only from it: no endpoint accepts a user ID, and a
+Communications stores one notification per relevant platform event and exposes them to the account that receives
+them. Every endpoint requires a JWT, and the user ID comes only from it: no endpoint accepts a user ID, and a
 notification of another account answers `404 NOTIFICATION_NOT_FOUND`, the same as a missing one.
 
 Notifications are created after the originating transaction commits, from these events:
 
-| `type` | Event | `detail` |
-|---|---|---|
-| `WELCOME` | account registered | `null` |
-| `ACCOUNT_LOCKED` | failed sign-in threshold reached | ISO instant when the account unlocks |
-| `PASSWORD_CHANGED` | password recovered or changed | `null` |
-| `SUBSCRIPTION_ACTIVATED` | payment activated a plan | plan code |
+| `type` | Event | Recipient | `priority` | `detail` |
+|---|---|---|---|---|
+| `WELCOME` | account registered | the account | `NORMAL` | `null` |
+| `ACCOUNT_LOCKED` | failed sign-in threshold reached | the account | `NORMAL` | ISO instant when the account unlocks |
+| `PASSWORD_CHANGED` | password recovered or changed | the account | `NORMAL` | `null` |
+| `SUBSCRIPTION_ACTIVATED` | payment activated a plan | the account | `NORMAL` | plan code |
+| `INCIDENT_REPORTED` | a visitor reported a problem on a route (`NavigationIncidentReportedEvent`, Analytics) | administrators of the site | `HIGH` | incident category |
+| `MAP_PUBLISHED` | a map version was published (`MapVersionPublishedEvent`, Planning) | administrators of the site | `NORMAL` | published `modelVersionId` |
 
-`detail` is a datum, never display text: clients localize the message from `type`. A failure creating a
-notification is logged and never affects the sign-up, lock, password change or payment that caused it.
+- **Recipients of a site (US-32).** Until clinics share a membership, the administrator of a site is its owner: an
+  enabled `CLINIC_ADMIN` account, checked again against the site when the event arrives. An event of a site that
+  does not exist, or whose owner is disabled, notifies nobody, and an event never reaches another organization. This
+  needs the `postgres` profile; on `demo` the site events notify nobody.
+- **Once per event.** Site notifications carry `siteId` and the id of their source event (report id or version id).
+  The same event delivered twice creates one notification per administrator (unique index on source and recipient).
+- **Text.** `detail` is a datum, never display text. The API also returns `title` and `message`, rendered in Spanish,
+  or in English when the first language of `Accept-Language` is English. Clients may use them or localize from
+  `type`. A failure creating a notification is logged and never affects the event that caused it.
 
 | Request | Response |
 |---|---|
-| `GET /api/v1/notifications?unread=false&page=0&size=20` | `200`: `items[]`, `page`, `size`, `total`, `unread`. Newest first; `size` is limited to 1–100 and out-of-range paging is clamped. `unread` counts every unread notification, ignoring the `unread` filter. |
-| `GET /api/v1/notifications/{id}` | `200`: `id`, `type`, `channel`, `detail`, `read`, `readAt`, `createdAt`. |
-| `GET /api/v1/notifications/{id}/delivery` | `200`: `notificationId`, `channel`, `status`, `finalState`, `attempts`, `lastAttemptAt`. |
+| `GET /api/v1/notifications?unread=false&siteId=&type=&priority=&page=0&size=20` | `200`: `items[]`, `page`, `size`, `total`, `unread`. Newest first; `size` is limited to 1–100 and out-of-range paging is clamped. `siteId`, `type` and `priority` are optional filters over the caller's own notifications; an unknown `type` or `priority` answers `400`. `unread` counts every unread notification of the caller, ignoring the filters. |
+| `GET /api/v1/notifications/{id}` | `200`: `id`, `type`, `channel`, `priority`, `siteId`, `title`, `message`, `detail`, `read`, `readAt`, `createdAt`. |
+| `GET /api/v1/notifications/{id}/delivery` | `200`: `notificationId`, `channel`, `status`, `finalState`, `attempts`, `lastAttemptAt`, `nextAttemptAt`. |
 | `POST /api/v1/notifications/{id}/read` | `200`: the notification, read. Idempotent: the first read instant is kept. |
 | `POST /api/v1/notifications/read-all` | `200`: `{ "updated": n }`, only for the caller's unread notifications. |
 
-Delivery `status` is `PENDING` (no attempt yet), `SENT`, `RETRY_PENDING` (an attempt failed and another is scheduled)
-or `FAILED` (three attempts failed). `SENT` and `FAILED` are final. The only channel today is `IN_APP`, which is
-delivered when it is stored, so every notification currently reports `SENT` after one attempt; the other states exist
-in the model for the email and push channels, which are not implemented yet.
+### Delivery (TS-35 / TS-36)
 
-Not covered yet: notifications addressed to a whole organization (map publication, beacon incidents, navigation
-problems), because those events do not exist in the other contexts, and email or push delivery.
+Delivery `status` is `PENDING` (no attempt yet), `SENT`, `RETRY_PENDING` (an attempt failed and another is scheduled
+at `nextAttemptAt`) or `FAILED`. `SENT` and `FAILED` are final, and then `nextAttemptAt` is `null`.
+
+- `IN_APP` is delivered when it is stored, so it reports `SENT` after one attempt.
+- `EMAIL` is used for site notifications when email delivery is enabled and the administrator has an address; the
+  notification is still listed in the center. A job runs every `rumbo.communications.delivery.interval` (default
+  `PT30S`), locks the due notifications with `FOR UPDATE SKIP LOCKED` (so two instances never send one twice) and
+  records each attempt:
+  - accepted by the mail server: `SENT`;
+  - server down or not configured: retry after 1 minute, then after 5 minutes; the third failed attempt is `FAILED`;
+  - recipient missing, disabled or rejected for good (bad address, authentication): `FAILED` at once.
+- Configuration: `NOTIFICATION_MAIL_ENABLED=true`, `NOTIFICATION_MAIL_FROM` and the usual `spring.mail.*` SMTP
+  properties. Without them no email sender exists and every site notification is `IN_APP`. The job can be turned off
+  with `rumbo.communications.delivery.scheduler.enabled=false`.
+
+Not covered yet: push delivery, and notices about beacons, which need an event from Planning.
 
 ## Subscription checkout and payment orders (PR-79 v3)
 
@@ -559,6 +579,29 @@ requires the CLINIC_ADMIN who owns the site. It uses the same date validation an
 half-open interval as the navigation summary. Returns cells with floorId,
 nodeReference, deviations and recalculations as absolute counts, plus
 discardedEvents for relevant events without a floor or node.
+
+## Navigation feedback and reports (TS-31 / US-25)
+
+The registration of a rating or an incident report publishes, after its commit,
+`NavigationRatedEvent` or `NavigationIncidentReportedEvent`
+(`analytics.domain.model.events`). Analytics stores one anonymized fact per rating
+or report, identified by its `ratingId` or `reportId`: a repeated event, or a
+second rating of the same session, changes nothing. The comment of the visitor is
+not part of the event. A report may come without session, node or position; a
+position needs `x`, `y` and its `floorId`. Categories: `BLOCKED_PATH`,
+`WRONG_DIRECTIONS`, `MAP_MISMATCH`, `SIGNAL_LOST`, `ACCESSIBILITY_BARRIER`, `OTHER`.
+
+Every read below requires the CLINIC_ADMIN who owns `siteId` (401 without token,
+403 otherwise) and uses the half-open period `[from, to)` of the summary.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/analytics/feedback-summary?siteId&from&to` | ratings, averageScore (null without ratings), scoreDistribution 1–5, incidents, incidentsWithoutPosition, incidentsByCategory |
+| `GET /api/v1/analytics/incident-reports?siteId&from&to[&category][&page=0][&size=20]` | page of reports, newest first; size 1–100 |
+| `GET /api/v1/analytics/navigation-sessions/{sessionId}/feedback?siteId` | rating and reports of the session; 404 `SESSION_FEEDBACK_NOT_FOUND` if it has none on that site |
+| `GET /api/v1/analytics/navigation-trends?siteId&from&to[&granularity=DAY\|WEEK][&zone=America/Lima]` | one point per day or week (weeks start on Monday), zeros included; at most 92 days by day or 52 weeks by week, else 400 `INVALID_DATE_RANGE` |
+| `GET /api/v1/analytics/incident-zones?siteId&from&to[&floorId][&cellSize=2]` | zones by floor and node (deviations, recalculations, incidents, topCategory), hotspots of positioned reports grouped in cells of `cellSize` plan units (0–100], and incidentsWithoutLocation |
+| `GET /api/v1/analytics/sites-overview?from&to` | CLINIC_ADMIN only: every site of the caller, ordered by name, with sessions, completionRate, incidents, ratings and averageScore |
 The provisional WA14/WA14B defaults require team confirmation: BASIC has 1 site,
 3 floors and 15 beacons; PROFESSIONAL has 3 sites, 10 floors and 50 beacons;
 ENTERPRISE has unlimited resources.

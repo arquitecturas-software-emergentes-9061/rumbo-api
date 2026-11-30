@@ -555,7 +555,13 @@ their own sites. Anonymous requests return 401. Catalog responses use `no-store`
 `connections`, `destinations`, `walls` and `doors`. Floors include `id`, `number`
 and `name`; plan coordinate spaces retain dimensions and confirmed meters per
 unit. Existing Planning persistence and the Navigation read adapter are reused.
-No original file, draft or archived graph is exported. No schema migration is added.
+Original files and draft or archived graphs are excluded. No schema migration is added.
+
+`GET /api/v1/sites/{siteId}/published-map/{modelVersionId}/plans/{planVersionId}/preview`
+serves an `image/png` preview generated from an image or a single-page PDF. It uses
+the same visitor authorization as the published model. Only floor plans included in
+the current published version are available. A missing or unsupported preview returns
+`404`, so clients can show the published geometry and named destinations instead.
 
 The response includes `ETag: "map-<modelVersionId>"` and
 `Cache-Control: private, no-cache`. Send that ETag as `If-None-Match` to obtain a

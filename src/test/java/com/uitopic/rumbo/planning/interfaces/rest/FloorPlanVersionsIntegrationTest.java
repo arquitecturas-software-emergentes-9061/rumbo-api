@@ -137,7 +137,7 @@ class FloorPlanVersionsIntegrationTest {
     mvc.perform(put(url).header(HttpHeaders.AUTHORIZATION, bearer(outsider))
         .contentType(MediaType.APPLICATION_JSON).content(request)).andExpect(status().isNotFound());
     mvc.perform(put(url).header(HttpHeaders.AUTHORIZATION, bearer(owner))
-        .contentType(MediaType.APPLICATION_JSON).content(request.replace("110", "210")))
+        .contentType(MediaType.APPLICATION_JSON).content(request.replace("\"endX\":110", "\"endX\":210")))
       .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("INVALID_SCALE_REFERENCE"));
     mvc.perform(put(url).header(HttpHeaders.AUTHORIZATION, bearer(owner))
         .contentType(MediaType.APPLICATION_JSON).content(request))

@@ -40,3 +40,12 @@ Configuración, límites y referencias técnicas: `structural-mapper/README.md`.
 
 Las muestras comprueban el recorrido técnico; un plano real pequeño, borroso, manuscrito, rotado o con
 etiquetado mixto puede requerir corrección manual. La propuesta requiere revisión antes de guardarse.
+
+## Actualización de integración — 29 de noviembre de 2026
+
+Se incorpora `develop` (`3c4eb80`) sin reescribir los commits publicados ni cambiar el trabajo del equipo.
+Se conserva su script `scripts/live-mapper.sh`, el despliegue remoto y las nuevas notificaciones/navegación.
+Se ejecutó de nuevo la suite completa sobre la fuente actual montada en el contenedor de prueba
+`rumbo-ocr-check`, con Tesseract real: **52 correctas, 0 omisiones**, en 76,67 s.
+La revisión Web del develop actual pasó 95 pruebas seleccionadas de IAM, contratos Planning y
+conservación de destinos. No se ha realizado el merge del PR ni el despliegue externo.

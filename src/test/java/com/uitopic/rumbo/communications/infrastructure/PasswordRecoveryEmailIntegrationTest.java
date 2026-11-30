@@ -36,7 +36,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Real SMTP + PostgreSQL/Flyway + Redis. Tokens are obtained from the delivered email, not domain events. */
-@SpringBootTest(properties = "rumbo.communications.recovery-mail.enabled=true")
+@SpringBootTest(properties = {"rumbo.communications.recovery-mail.enabled=true",
+    "rumbo.communications.email.enabled=true", "rumbo.communications.delivery.scheduler.enabled=false"})
 @ActiveProfiles("demo")
 @Import(TestcontainersConfiguration.class)
 @AutoConfigureMockMvc

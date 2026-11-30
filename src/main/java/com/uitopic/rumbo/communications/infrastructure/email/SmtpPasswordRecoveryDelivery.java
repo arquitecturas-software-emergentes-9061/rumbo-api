@@ -1,30 +1,28 @@
 package com.uitopic.rumbo.communications.infrastructure.email;
 
 import com.uitopic.rumbo.communications.application.ports.PasswordRecoveryDelivery;
+import com.uitopic.rumbo.communications.application.ports.EmailNotificationSender;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.Optional;
 
 @Component
 @ConditionalOnProperty(name = "rumbo.communications.recovery-mail.enabled", havingValue = "true")
 public class SmtpPasswordRecoveryDelivery implements PasswordRecoveryDelivery {
-  private final JavaMailSender mail;
-  private final String from;
+  private final EmailNotificationSender sender;
   private final URI resetPage;
 
-  public SmtpPasswordRecoveryDelivery(JavaMailSender mail,
+  public SmtpPasswordRecoveryDelivery(JavaMailSender mail, Optional<EmailNotificationSender> operationalSender,
       @Value("${rumbo.communications.recovery-mail.from}") String from,
       @Value("${rumbo.communications.recovery-mail.reset-page}") URI resetPage) {
-    this.mail = mail;
     try {
       InternetAddress address = new InternetAddress(from, true);
       address.validate();
@@ -36,7 +34,9 @@ public class SmtpPasswordRecoveryDelivery implements PasswordRecoveryDelivery {
         || resetPage.getRawFragment() != null || resetPage.getUserInfo() != null) {
       throw new IllegalArgumentException("Recovery page must be an absolute HTTP(S) URL without query or fragment");
     }
-    this.from = from;
+    // Reuse the team's SMTP adapter. A private instance supports recovery-only deployments
+    // without exposing an EmailNotificationSender bean that would enable operational emails.
+    this.sender = operationalSender.orElseGet(() -> new SmtpEmailNotificationSender(mail, from));
     this.resetPage = resetPage;
   }
 
@@ -44,11 +44,7 @@ public class SmtpPasswordRecoveryDelivery implements PasswordRecoveryDelivery {
   public void send(String recipient, String token, Instant expiresAt) {
     String link = UriComponentsBuilder.fromUri(resetPage).queryParam("token", token)
         .build().encode().toUriString();
-    SimpleMailMessage message = new SimpleMailMessage();
-    message.setFrom(from);
-    message.setTo(recipient);
-    message.setSubject("RUMBO — Recupera el acceso a tu cuenta");
-    message.setText("""
+    String body = """
         Recibimos una solicitud para restablecer tu contraseña de RUMBO.
 
         Abre este enlace para elegir una nueva contraseña:
@@ -57,10 +53,10 @@ public class SmtpPasswordRecoveryDelivery implements PasswordRecoveryDelivery {
         El enlace vence el %s (UTC), funciona una sola vez y al usarlo se cerrarán tus sesiones.
         En la aplicación móvil puedes pegar este enlace en «Ya tengo un enlace».
         Si no solicitaste este cambio, ignora este correo. Tu contraseña no se ha modificado.
-        """.formatted(link, expiresAt));
+        """.formatted(link, expiresAt);
     try {
-      mail.send(message);
-    } catch (MailException failure) {
+      sender.send(recipient, "RUMBO — Recupera el acceso a tu cuenta", body);
+    } catch (EmailNotificationSender.DeliveryFailure failure) {
       throw new PasswordRecoveryDelivery.Unavailable();
     }
   }

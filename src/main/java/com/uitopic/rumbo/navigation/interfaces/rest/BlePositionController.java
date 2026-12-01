@@ -1,6 +1,7 @@
 package com.uitopic.rumbo.navigation.interfaces.rest;
 
 import com.uitopic.rumbo.navigation.application.internal.queryservices.BlePositionQueryService;
+import com.uitopic.rumbo.navigation.domain.model.valueobjects.BeaconIdentity;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -21,7 +22,7 @@ public class BlePositionController {
   public BlePositionController(BlePositionQueryService positions) { this.positions = positions; }
 
   @GetMapping("/beacons")
-  public Set<BlePositionQueryService.Identity> beacons(@PathVariable UUID siteId) {
+  public Set<BeaconIdentity> beacons(@PathVariable UUID siteId) {
     return positions.beacons(siteId);
   }
 

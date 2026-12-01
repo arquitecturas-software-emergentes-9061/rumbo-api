@@ -3,19 +3,22 @@ package com.uitopic.rumbo.navigation.application.internal.queryservices;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.uitopic.rumbo.navigation.application.internal.queryservices.BlePositionQueryService.*;
+import com.uitopic.rumbo.navigation.domain.model.aggregates.SignalSurvey;
+import com.uitopic.rumbo.navigation.domain.model.valueobjects.BeaconIdentity;
+import com.uitopic.rumbo.navigation.domain.model.valueobjects.SurveySignal;
 import com.uitopic.rumbo.navigation.domain.model.valueobjects.PublishedSpatialGraph;
 import com.uitopic.rumbo.navigation.domain.model.valueobjects.PublishedSpatialGraph.*;
 import com.uitopic.rumbo.navigation.domain.services.PublishedSpatialGraphQueryService;
+import com.uitopic.rumbo.navigation.domain.repositories.BeaconInventoryRepository;
+import com.uitopic.rumbo.navigation.domain.repositories.BeaconInventoryRepository.Reference;
+import com.uitopic.rumbo.navigation.domain.repositories.SignalSurveyRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.DefaultResourceLoader;
 
 class BlePositionQueryServiceTest {
   private final UUID site = UUID.randomUUID(), version = UUID.randomUUID(),
@@ -25,16 +28,15 @@ class BlePositionQueryServiceTest {
   private final PublishedSpatialGraphQueryService graphs = mock(PublishedSpatialGraphQueryService.class);
   private BlePositionQueryService service;
 
-  @TempDir java.nio.file.Path directory;
+  private final BeaconInventoryRepository inventory = mock(BeaconInventoryRepository.class);
+  private final SignalSurveyRepository surveys = mock(SignalSurveyRepository.class);
 
-  @BeforeEach void configureSurvey() throws Exception {
-    var mapper = new ObjectMapper();
-    var file = directory.resolve("survey.json");
-    mapper.writeValue(file.toFile(), List.of(new Survey(site, version, List.of(
-        new Point(first, List.of(new Baseline(beaconA, 1, 1, -51), new Baseline(beaconB, 1, 1, -82))),
-        new Point(second, List.of(new Baseline(beaconA, 1, 1, -83), new Baseline(beaconB, 1, 1, -52)))))));
+  @BeforeEach void configureSurvey() {
     when(graphs.findCurrentBySite(site)).thenReturn(Optional.of(graph(version)));
-    service = new BlePositionQueryService(graphs, mapper, new DefaultResourceLoader(), file.toUri().toString());
+    when(inventory.findActiveBySite(site)).thenReturn(List.of(reference(beaconA, floor, 0), reference(beaconB, floor, 0)));
+    when(surveys.findActive(site, version)).thenReturn(List.of(
+        survey(first, -51, -82), survey(first, -51.5, -82), survey(second, -83, -52)));
+    service = new BlePositionQueryService(graphs, new PublishedBeaconInventory(inventory), surveys);
   }
 
   @Test void returnsPublishedCoordinatesAndScaleForMeasuredReference() {
@@ -56,7 +58,29 @@ class BlePositionQueryServiceTest {
     assertNull(service.resolve(site, List.of(new Observation(beaconA, 1, 1, -51, now)), now));
     when(graphs.findCurrentBySite(site)).thenReturn(Optional.of(graph(UUID.randomUUID())));
     assertNull(service.resolve(site, signals(-50, -81, now), now));
-    assertTrue(service.beacons(site).isEmpty());
+    assertEquals(2, service.beacons(site).size());
+  }
+
+  @Test void ignoresChangedReferencesAndExcludesInvalidInventory() {
+    var duplicate = UUID.randomUUID();
+    when(inventory.findActiveBySite(site)).thenReturn(List.of(reference(beaconA, floor, 1),
+        reference(beaconB, floor, 0), reference(duplicate, floor, 0), reference(duplicate, floor, 0),
+        reference(UUID.randomUUID(), UUID.randomUUID(), 0),
+        new Reference(UUID.randomUUID(), UUID.randomUUID(), floor, new BeaconIdentity(UUID.randomUUID(), 1, 1),
+            1, 2, -59, 0)));
+    assertEquals(2, service.beacons(site).size());
+    assertNull(service.resolve(site, signals(-51, -82, now), now));
+    assertTrue(service.beacons(UUID.randomUUID()).isEmpty());
+  }
+
+  private Reference reference(UUID beacon, UUID onFloor, long revision) {
+    return new Reference(beacon, site, onFloor, new BeaconIdentity(beacon, 1, 1), 1, 2, -59, revision);
+  }
+
+  private SignalSurvey survey(UUID node, double a, double b) {
+    return new SignalSurvey(UUID.randomUUID(), site, version, floor, node, now, true, List.of(
+        new SignalSurvey.Calibration(beaconA, 0, new SurveySignal(new BeaconIdentity(beaconA, 1, 1), a, 10, 2)),
+        new SignalSurvey.Calibration(beaconB, 0, new SurveySignal(new BeaconIdentity(beaconB, 1, 1), b, 10, 2))));
   }
 
   private List<Observation> signals(double a, double b, Instant observedAt) {

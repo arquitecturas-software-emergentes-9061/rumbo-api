@@ -3,6 +3,8 @@ package com.uitopic.rumbo.communications.application.commandhandlers;
 import com.uitopic.rumbo.communications.application.ports.RecipientDirectory;
 import com.uitopic.rumbo.communications.domain.model.aggregates.Notification;
 import com.uitopic.rumbo.communications.domain.model.commands.CreateNotificationCommand;
+import com.uitopic.rumbo.communications.domain.model.valueobjects.NotificationChannel;
+import com.uitopic.rumbo.communications.domain.model.valueobjects.NotificationPriority;
 import com.uitopic.rumbo.communications.domain.repositories.NotificationRepository;
 import java.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
@@ -45,8 +47,18 @@ public class CreateNotificationCommandHandler {
         .map(RecipientDirectory.Contact::reachable).orElse(false)) {
       return false;
     }
+    if (command.sourceEventId() != null) return createOnce(command);
     notifications.save(Notification.inApp(command.recipientUserId(), command.type(), command.detail(),
         clock.instant()));
+    return true;
+  }
+
+  /** An event already notified to the recipient creates nothing; the unique source index decides a simultaneous one. */
+  private boolean createOnce(CreateNotificationCommand command) {
+    if (notifications.existsForSource(command.sourceEventId(), command.recipientUserId())) return false;
+    notifications.save(Notification.create(command.recipientUserId(), command.type(), NotificationChannel.IN_APP,
+        command.detail(), null, command.sourceEventId(), NotificationPriority.NORMAL,
+        command.occurredAt() == null ? clock.instant() : command.occurredAt()));
     return true;
   }
 }

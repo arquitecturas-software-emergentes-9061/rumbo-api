@@ -38,4 +38,11 @@ public final class FeedbackQueries {
       Objects.requireNonNull(navigationSessionId, "navigationSessionId is required");
     }
   }
+
+  public record GetIncidentReportQuery(UUID siteId, UUID reportId) {
+    public GetIncidentReportQuery {
+      Objects.requireNonNull(siteId, "siteId is required");
+      Objects.requireNonNull(reportId, "reportId is required");
+    }
+  }
 }

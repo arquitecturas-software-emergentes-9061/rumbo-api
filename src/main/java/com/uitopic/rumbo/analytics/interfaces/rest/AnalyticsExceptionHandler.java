@@ -1,7 +1,10 @@
 package com.uitopic.rumbo.analytics.interfaces.rest;
 
+import com.uitopic.rumbo.analytics.domain.exceptions.FeedbackConflictException;
+import com.uitopic.rumbo.analytics.domain.exceptions.IncidentReportNotFoundException;
 import com.uitopic.rumbo.analytics.domain.exceptions.InvalidDateRangeException;
 import com.uitopic.rumbo.analytics.domain.exceptions.MetricsUnavailableException;
+import com.uitopic.rumbo.analytics.domain.exceptions.SessionAlreadyRatedException;
 import com.uitopic.rumbo.analytics.domain.exceptions.SessionFeedbackNotFoundException;
 import com.uitopic.rumbo.shared.interfaces.rest.ProblemDetails;
 import org.springframework.core.Ordered;
@@ -36,6 +39,21 @@ public class AnalyticsExceptionHandler {
   @ExceptionHandler(SessionFeedbackNotFoundException.class)
   ProblemDetail sessionFeedbackNotFound(SessionFeedbackNotFoundException exception) {
     return ProblemDetails.of(HttpStatus.NOT_FOUND, SessionFeedbackNotFoundException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(IncidentReportNotFoundException.class)
+  ProblemDetail incidentReportNotFound(IncidentReportNotFoundException exception) {
+    return ProblemDetails.of(HttpStatus.NOT_FOUND, IncidentReportNotFoundException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(FeedbackConflictException.class)
+  ProblemDetail feedbackConflict(FeedbackConflictException exception) {
+    return ProblemDetails.of(HttpStatus.CONFLICT, FeedbackConflictException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(SessionAlreadyRatedException.class)
+  ProblemDetail sessionAlreadyRated(SessionAlreadyRatedException exception) {
+    return ProblemDetails.of(HttpStatus.CONFLICT, SessionAlreadyRatedException.CODE, exception.getMessage());
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)

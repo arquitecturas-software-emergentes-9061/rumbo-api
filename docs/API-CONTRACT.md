@@ -390,6 +390,17 @@ at `nextAttemptAt`) or `FAILED`. `SENT` and `FAILED` are final, and then `nextAt
 
 Not covered yet: push delivery, and notices about beacons, which need an event from Planning.
 
+### Password recovery delivery (PR-40 / US-28)
+
+The existing public `POST /api/v1/password-recovery/requests` returns an empty 202 for known and unknown
+addresses. Communications delivers instructions over SMTP after the IAM transaction commits when
+`RECOVERY_MAIL_ENABLED=true`. A transport failure keeps that neutral response; 202 never confirms delivery.
+`POST /api/v1/password-recovery/confirmations` accepts `resetToken` and `newPassword`, returns 204 on success
+or 400 for an invalid/expired/used token, and revokes existing sessions. Neither response exposes the token.
+Delivery setup, local Mailpit usage, tests and operational limits are documented in `docs/PR-40.md`.
+
+Recovery reuses the operational SMTP adapter when enabled, and otherwise uses a private instance of that same adapter. Enabling recovery alone does not enable operational EMAIL notifications. Both paths share the SMTP settings and a single health contributor; secret recovery links never enter notification persistence or retries.
+
 ## Subscription checkout and payment orders (PR-79 v3)
 
 Both endpoints require a `CLINIC_ADMIN` JWT. The payer and contracting clinic are

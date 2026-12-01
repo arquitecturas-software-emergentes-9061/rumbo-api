@@ -43,4 +43,9 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationJpa
       + " WHERE delivery_status IN ('PENDING', 'RETRY_PENDING') AND next_attempt_at <= :now"
       + " ORDER BY next_attempt_at, id LIMIT :limit FOR UPDATE SKIP LOCKED", nativeQuery = true)
   List<NotificationJpaEntity> lockDue(@Param("now") Instant now, @Param("limit") int limit);
+
+  /** Auditing dates every new row now, whatever the domain decided, and never updates it. */
+  @Modifying
+  @Query(value = "UPDATE communications_notifications SET created_at = :createdAt WHERE id = :id", nativeQuery = true)
+  void backdate(@Param("id") UUID id, @Param("createdAt") Instant createdAt);
 }

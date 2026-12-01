@@ -56,9 +56,11 @@ public class CreateNotificationCommandHandler {
   /** An event already notified to the recipient creates nothing; the unique source index decides a simultaneous one. */
   private boolean createOnce(CreateNotificationCommand command) {
     if (notifications.existsForSource(command.sourceEventId(), command.recipientUserId())) return false;
-    notifications.save(Notification.create(command.recipientUserId(), command.type(), NotificationChannel.IN_APP,
+    Notification stored = notifications.save(Notification.create(command.recipientUserId(), command.type(),
+        NotificationChannel.IN_APP,
         command.detail(), null, command.sourceEventId(), NotificationPriority.NORMAL,
         command.occurredAt() == null ? clock.instant() : command.occurredAt()));
+    if (command.occurredAt() != null) notifications.backdate(stored.id(), command.occurredAt());
     return true;
   }
 }

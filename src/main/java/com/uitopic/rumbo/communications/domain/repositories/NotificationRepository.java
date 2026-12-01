@@ -31,6 +31,9 @@ public interface NotificationRepository {
   /** Whether the event already produced a notification for the account. */
   boolean existsForSource(UUID sourceEventId, UUID recipientUserId);
 
+  /** Dates a stored notification at the instant of its event, when it could not be created then. */
+  void backdate(UUID id, Instant createdAt);
+
   /**
    * Deliveries due at {@code now}, oldest schedule first, locked until the current transaction ends. Rows locked by
    * another worker are skipped, so two workers never attempt the same delivery.

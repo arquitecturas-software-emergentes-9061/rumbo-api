@@ -32,9 +32,12 @@ curl -fsS http://127.0.0.1:8010/health | grep -q '"ml_backend":"cubicasa5k-onnx"
 
 echo "2/3 Opening the public tunnel..."
 compose up -d mapper-tunnel
+# A restarted tunnel gets a new address, and its log still holds the old ones: read only since the current start.
+started=$(docker inspect -f '{{.State.StartedAt}}' "$(compose ps -q mapper-tunnel)")
 url=""
 for _ in $(seq 1 60); do
-  url=$(compose logs mapper-tunnel 2>/dev/null | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -n 1 || true)
+  url=$(compose logs --since "$started" mapper-tunnel 2>/dev/null \
+    | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -n 1 || true)
   [ -n "$url" ] && break
   sleep 2
 done
@@ -53,8 +56,9 @@ The model is live at:
 
     $url
 
-In Render, open rumbo-api-demo > Environment, set
-    STRUCTURAL_MAPPER_URL=$url
-and choose "Save and deploy". Keep this computer awake and connected while the demo runs.
+Point the demo API to it: in the deploy branch, set this address in the line
+    rumbo.planning.structural-mapper.url=\${LIVE_MAPPER_URL:$url}
+of src/main/resources/application.properties and push; Render redeploys in a few minutes.
+Keep this computer awake and connected while the demo runs; restarting Docker or the tunnel changes the address.
 Stop everything with: scripts/live-mapper.sh stop
 MSG

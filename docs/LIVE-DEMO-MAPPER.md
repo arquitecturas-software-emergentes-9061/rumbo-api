@@ -34,8 +34,9 @@ docker compose build structural-mapper
    Al final muestra una dirección como `https://ejemplo-aleatorio.trycloudflare.com`, después de comprobar que
    el modelo responde a través del túnel.
 
-2. En Render abre **rumbo-api-demo → Environment**, define `STRUCTURAL_MAPPER_URL` con esa dirección (sin barra
-   final) y elige **Save and deploy**. El API tarda uno o dos minutos en reiniciar.
+2. En la rama `deploy`, cambia la dirección en la línea `rumbo.planning.structural-mapper.url` de
+   `src/main/resources/application.properties` (sin barra final) y sube el cambio. Render redespliega solo en unos
+   minutos; no hace falta acceso al panel de Render.
 
 3. En la web, abre **Editor de mapa**, elige un plano PDF, PNG o JPG y pulsa **Generar modelo**.
 
@@ -53,8 +54,8 @@ La dirección del túnel deja de existir. El API vuelve a dejar los planos como 
 
 | Síntoma | Causa y solución |
 |---|---|
-| «Este plano solo permite vista previa» | El API no llega al mapper: revisa que `STRUCTURAL_MAPPER_URL` sea la dirección actual y que el despliegue terminó. |
-| El script no muestra el modelo | Docker tiene poca memoria o el build falló: `docker compose logs structural-mapper`. |
+| «Este plano solo permite vista previa» | El API no llega al mapper: revisa que la dirección en `deploy` sea la actual, que el despliegue terminó y que el mapper siga arriba (`docker compose ps`). |
+| El script no muestra el modelo, o el mapper se apaga al analizar | Docker tiene poca memoria (`docker inspect rumbo-api-structural-mapper-1 --format '{{.State.OOMKilled}}'` da `true`): el análisis usa unos 1,5 GB; asigna 5 GB de memoria y 2 GB de swap en Docker Desktop. |
 | Funcionaba y dejó de responder | La computadora se suspendió o cambió de red: vuelve a correr el script; la dirección cambia en cada arranque. |
 | La primera llamada tarda | El API de Render se duerme tras un rato sin uso; la primera petición lo despierta. |
 
@@ -62,7 +63,7 @@ La dirección del túnel deja de existir. El API vuelve a dejar los planos como 
 
 - La dirección del túnel es pública mientras está abierta: cualquiera que la conozca puede enviar planos al
   mapper. Ciérrala al terminar.
-- Render despliega la rama `deploy`; `render.yaml` declara `STRUCTURAL_MAPPER_URL` con `sync: false` para que el
-  valor del panel no se pierda al sincronizar el Blueprint.
+- Render despliega la rama `deploy`; en esa rama la dirección del mapper está en `application.properties` y tiene
+  prioridad sobre la variable `STRUCTURAL_MAPPER_URL` del panel.
 - El servicio `rumbo-structural-mapper-j69m` que se creó en Render no puede analizar planos con 512 MB y ya no se
   usa; se puede eliminar desde el panel.

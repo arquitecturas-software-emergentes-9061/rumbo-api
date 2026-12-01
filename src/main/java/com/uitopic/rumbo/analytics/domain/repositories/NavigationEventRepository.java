@@ -12,4 +12,11 @@ public interface NavigationEventRepository {
   void saveAll(List<NavigationEvent> events);
 
   boolean existsBySessionIdAndType(UUID navigationSessionId, NavigationEventType eventType);
+
+  /** Whether the session has any fact, on whatever site. */
+  boolean existsBySessionId(UUID navigationSessionId);
+
+  boolean existsBySessionIdAndSiteId(UUID navigationSessionId, UUID siteId);
+
+  boolean existsBySessionIdAndSiteIdAndType(UUID navigationSessionId, UUID siteId, NavigationEventType eventType);
 }

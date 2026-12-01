@@ -18,11 +18,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class RegisterIncidentReportCommandHandler {
   private final IncidentReportRepository repository;
+  private final FeedbackRegistrationRules rules;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
-  public RegisterIncidentReportCommandHandler(IncidentReportRepository repository, ApplicationEventPublisher events, Clock clock) {
+  public RegisterIncidentReportCommandHandler(IncidentReportRepository repository, FeedbackRegistrationRules rules,
+                                              ApplicationEventPublisher events, Clock clock) {
     this.repository = repository;
+    this.rules = rules;
     this.events = events;
     this.clock = clock;
   }
@@ -34,6 +37,7 @@ public class RegisterIncidentReportCommandHandler {
       clock.instant());
     Optional<IncidentReport> stored = repository.findById(submitted.id());
     if (stored.isPresent()) return repeated(stored.get(), submitted);
+    rules.check(submitted);
     if (!repository.add(submitted)) {
       // A simultaneous submission won.
       return repeated(repository.findById(submitted.id()).orElseThrow(FeedbackConflictException::new), submitted);

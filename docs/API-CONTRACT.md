@@ -601,6 +601,35 @@ not part of the event. A report may come without session, node or position; a
 position needs `x`, `y` and its `floorId`. Categories: `BLOCKED_PATH`,
 `WRONG_DIRECTIONS`, `MAP_MISMATCH`, `SIGNAL_LOST`, `ACCESSIBILITY_BARRIER`, `OTHER`.
 
+### Registration
+
+A `PATIENT` may send feedback for any site with a published map; a `CLINIC_ADMIN`, only for an own one (403
+otherwise). It stores no account. The device generates `id`: sending the same content again answers 200 instead of
+201 and never duplicates the report or its notice. The server sets the date. Send the navigation events of the
+session first.
+
+| Endpoint | Body |
+|---|---|
+| `POST /api/v1/analytics/navigation-ratings` | `id`, `navigationSessionId`, `siteId`, `score` (integer 1–5), `destinationNodeReference?`, `comment?` |
+| `POST /api/v1/analytics/incident-reports` | `id`, `siteId`, `category`, `navigationSessionId?`, `floorId?`, `nodeReference?`, `x?`, `y?`, `comment?` |
+
+`comment` has at most 500 characters. References are node ids of the published map; a node or a position (plan
+units) needs `floorId`.
+
+| Error | When |
+|---|---|
+| 400 `VALIDATION_FAILED`, `MALFORMED_REQUEST` | missing, malformed or out of range values |
+| 409 `FEEDBACK_CONFLICT` | the `id` was already used with other content |
+| 409 `SESSION_ALREADY_RATED` | the session has another rating |
+| 409 `SESSION_NOT_FINISHED` | the session has no `NAVIGATION_FINISHED` on the site |
+| 422 `SESSION_SITE_MISMATCH` | the session has no facts on the site (for a rating, only if it has them on another) |
+| 422 `INVALID_FEEDBACK_LOCATION` | site without published map, or destination, floor, node or position outside it |
+
+`GET /api/v1/analytics/incident-reports/{reportId}?siteId` returns a report **with its comment** to the owner of the
+site; 404 `INCIDENT_REPORT_NOT_FOUND` if it is not from that site.
+
+### Reads
+
 Every read below requires the CLINIC_ADMIN who owns `siteId` (401 without token,
 403 otherwise) and uses the half-open period `[from, to)` of the summary.
 

@@ -19,11 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class RegisterNavigationRatingCommandHandler {
   private final NavigationRatingRepository repository;
+  private final FeedbackRegistrationRules rules;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
-  public RegisterNavigationRatingCommandHandler(NavigationRatingRepository repository, ApplicationEventPublisher events, Clock clock) {
+  public RegisterNavigationRatingCommandHandler(NavigationRatingRepository repository, FeedbackRegistrationRules rules,
+                                                ApplicationEventPublisher events, Clock clock) {
     this.repository = repository;
+    this.rules = rules;
     this.events = events;
     this.clock = clock;
   }
@@ -34,6 +37,7 @@ public class RegisterNavigationRatingCommandHandler {
       command.destinationNodeReference(), command.score(), command.comment(), clock.instant());
     Optional<NavigationRating> stored = repository.findById(submitted.id());
     if (stored.isPresent()) return repeated(stored.get(), submitted);
+    rules.check(submitted);
     if (!repository.add(submitted)) {
       // A simultaneous submission won.
       return repeated(repository.findById(submitted.id()).orElseThrow(SessionAlreadyRatedException::new), submitted);

@@ -12,7 +12,7 @@ import java.util.UUID;
 public record Beacon(UUID id, UUID siteId, UUID floorId, String identifier,
                      Double x, Double y, boolean active,
                      String name, UUID proximityUuid, Integer major, Integer minor,
-                     Integer txPowerDbm) {
+                     Integer txPowerDbm, long calibrationRevision) {
   private static final int MAX_NAME_LENGTH = 100;
   private static final int MAX_BLE_FIELD = 65535;
 
@@ -36,6 +36,11 @@ public record Beacon(UUID id, UUID siteId, UUID floorId, String identifier,
     if (txPowerDbm != null && (txPowerDbm < -120 || txPowerDbm > 0)) {
       throw new IllegalArgumentException("Calibrated Tx power must be between -120 and 0 dBm");
     }
+  }
+
+  public Beacon(UUID id, UUID siteId, UUID floorId, String identifier, Double x, Double y, boolean active,
+                String name, UUID proximityUuid, Integer major, Integer minor, Integer txPowerDbm) {
+    this(id, siteId, floorId, identifier, x, y, active, name, proximityUuid, major, minor, txPowerDbm, 0);
   }
 
   /** Legacy shape: identifier and position only. */

@@ -23,7 +23,7 @@ class BeaconCommandServiceImplTest {
   private final PlanSpatialReferenceRepository plans = mock(PlanSpatialReferenceRepository.class);
   private final BeaconRepository beacons = mock(BeaconRepository.class);
   private final PlanningQuotaGuard quotas = mock(PlanningQuotaGuard.class);
-  private final BeaconCommandServiceImpl service = new BeaconCommandServiceImpl(sites, plans, beacons, quotas);
+  private final BeaconCommandServiceImpl service = new BeaconCommandServiceImpl(sites, plans, beacons, quotas, event -> {});
 
   @Test void checksQuotaAfterValidationAndBeforeInsertingPlacedBeacon() {
     when(sites.isOwnedBy(site, owner)).thenReturn(true);

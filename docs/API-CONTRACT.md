@@ -359,6 +359,10 @@ Notifications are created after the originating transaction commits, from these 
   needs the `postgres` profile; on `demo` the site events notify nobody.
 - **Once per event.** Site notifications carry `siteId` and the id of their source event (report id or version id).
   The same event delivered twice creates one notification per administrator (unique index on source and recipient).
+- **Recovery of subscription notices.** `SUBSCRIPTION_ACTIVATED` carries the id of its payment order, so it is
+  created once. If it cannot be created when the payment commits, a job creates it later with the date of the
+  payment: every 5 minutes, for payments of the last 7 days made after this identification existed. It is turned
+  off with `rumbo.communications.subscription-notices.reconciliation.enabled=false`.
 - **Text.** `detail` is a datum, never display text. The API also returns `title` and `message`, rendered in Spanish,
   or in English when the first language of `Accept-Language` is English. Clients may use them or localize from
   `type`. A failure creating a notification is logged and never affects the event that caused it.

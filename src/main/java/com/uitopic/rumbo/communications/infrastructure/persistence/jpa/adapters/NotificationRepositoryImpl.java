@@ -63,6 +63,11 @@ public class NotificationRepositoryImpl implements NotificationRepository {
   }
 
   @Override
+  public void backdate(UUID id, Instant createdAt) {
+    jpa.backdate(id, createdAt);
+  }
+
+  @Override
   public List<Notification> lockDueDeliveries(Instant now, int limit) {
     return jpa.lockDue(now, limit).stream().map(NotificationJpaMapper::toDomain).toList();
   }

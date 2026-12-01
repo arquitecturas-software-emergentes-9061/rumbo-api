@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -17,6 +19,9 @@ import com.uitopic.rumbo.planning.domain.model.valueobjects.NodeType;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.PlanCoordinateSpace;
 import com.uitopic.rumbo.planning.domain.repositories.IndoorMapRepository;
 import com.uitopic.rumbo.planning.domain.services.IndoorMapCommandService;
+import com.uitopic.rumbo.planning.domain.services.BeaconCommandService;
+import com.uitopic.rumbo.planning.domain.model.events.MapVersionPublishedEvent;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -28,6 +33,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -54,6 +61,9 @@ class PublishedRoutesControllerIntegrationTest {
   @Autowired IndoorMapRepository maps;
   @Autowired IndoorMapCommandService commands;
   @Autowired JdbcTemplate jdbc;
+  @Autowired BeaconCommandService beaconCommands;
+  @Autowired ApplicationEventPublisher events;
+  @Autowired TransactionTemplate transactions;
   @MockitoBean SiteOwnerGuard siteOwnerGuard;
 
   @BeforeEach void allowFixtureSites() {
@@ -156,6 +166,71 @@ class PublishedRoutesControllerIntegrationTest {
             .value(org.hamcrest.Matchers.hasItems("avoidStairs", "prioritizeElevators")))
         .andExpect(jsonPath("$.components.schemas.PublishedRouteResponse.properties.verticalSections")
             .exists());
+  }
+
+  @Test
+  void persistsPublishedSurveysAndInvalidatesThemWithoutLosingHistory() throws Exception {
+    var fixture = draft(false, ConnectionAccessibility.ACCESSIBLE, false);
+    var site = fixture.siteId();
+    var floor = fixture.map().nodes().getFirst().position().floorId();
+    var version = fixture.map().modelVersionId();
+    var first = UUID.randomUUID();
+    var second = UUID.randomUUID();
+    var inactive = UUID.randomUUID();
+    for (var beacon : List.of(first, second, inactive)) {
+      jdbc.update("""
+          INSERT INTO positioning_beacons(id, site_id, floor_id, identifier, x, y, active, proximity_uuid, major, minor)
+          VALUES (?, ?, ?, ?, 1, 2, ?, ?, 1, 1)
+          """, beacon, site, floor, beacon.toString(), !inactive.equals(beacon), beacon);
+    }
+    var base = "/api/v1/navigation/sites/" + site;
+    mvc.perform(get(base + "/beacons")).andExpect(jsonPath("$.length()").value(0));
+    publish(fixture);
+    mvc.perform(get(base + "/beacons")).andExpect(jsonPath("$.length()").value(2));
+    mvc.perform(get(base + "/signal-surveys").with(user("patient").roles("PATIENT")))
+        .andExpect(status().isForbidden());
+    var foreign = UUID.randomUUID();
+    when(siteOwnerGuard.isOwner(any(), org.mockito.ArgumentMatchers.eq(foreign))).thenReturn(false);
+    mvc.perform(get("/api/v1/navigation/sites/" + foreign + "/signal-surveys")).andExpect(status().isForbidden());
+
+    var capture = surveyBody(version, floor, fixture.startId(), first, second, -50, -82);
+    mvc.perform(post(base + "/signal-surveys").contentType("application/json").content(capture))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.active").value(true));
+    mvc.perform(post(base + "/signal-surveys").contentType("application/json").content(
+        surveyBody(version, floor, fixture.goalId(), first, second, -83, -50))).andExpect(status().isCreated());
+    mvc.perform(post(base + "/signal-surveys").contentType("application/json").content(
+        surveyBody(version, floor, fixture.goalId(), first, inactive, -83, -50))).andExpect(status().isUnprocessableEntity());
+    mvc.perform(post(base + "/signal-surveys").contentType("application/json")
+        .content(capture.replace("\"sampleCount\":8", "\"sampleCount\":2"))).andExpect(status().isUnprocessableEntity());
+    var time = Instant.now();
+    var observations = """
+        {"observations":[{"uuid":"%s","major":1,"minor":1,"rssiDbm":-50,"timestampUtc":"%s"},
+        {"uuid":"%s","major":1,"minor":1,"rssiDbm":-82,"timestampUtc":"%s"}]}
+        """.formatted(first, time, second, time);
+    mvc.perform(post(base + "/position").contentType("application/json").content(observations))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.nodeId").value(fixture.startId().toString()));
+
+    var owner = jdbc.queryForObject("select owner_user_id from indoor_sites where id = ?", UUID.class, site);
+    beaconCommands.setActive(owner, site, first, false);
+    beaconCommands.setActive(owner, site, first, true);
+    mvc.perform(get(base + "/signal-surveys")).andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[0].active").value(false)).andExpect(jsonPath("$[1].active").value(false));
+    mvc.perform(post(base + "/position").contentType("application/json").content(observations))
+        .andExpect(status().isNoContent());
+
+    mvc.perform(post(base + "/signal-surveys").contentType("application/json").content(capture)).andExpect(status().isCreated());
+    transactions.executeWithoutResult(ignored ->
+        events.publishEvent(new MapVersionPublishedEvent(site, fixture.map().id(), UUID.randomUUID(), Instant.now())));
+    org.junit.jupiter.api.Assertions.assertEquals(0,
+        jdbc.queryForObject("select count(*) from navigation_signal_surveys where site_id = ? and active", Integer.class, site));
+  }
+
+  private static String surveyBody(UUID model, UUID floor, UUID node, UUID first, UUID second, int a, int b) {
+    return """
+        {"modelVersionId":"%s","floorId":"%s","nodeId":"%s","capturedAt":"%s","signals":[
+        {"uuid":"%s","major":1,"minor":1,"rssiDbm":%d,"sampleCount":8,"dispersionDb":2},
+        {"uuid":"%s","major":1,"minor":1,"rssiDbm":%d,"sampleCount":8,"dispersionDb":2}]}
+        """.formatted(model, floor, node, Instant.now(), first, a, second, b);
   }
 
   @Test

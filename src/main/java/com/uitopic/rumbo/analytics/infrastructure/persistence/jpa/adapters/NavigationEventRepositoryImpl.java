@@ -28,4 +28,20 @@ public class NavigationEventRepositoryImpl implements NavigationEventRepository 
   public boolean existsBySessionIdAndType(UUID navigationSessionId, NavigationEventType eventType) {
     return jpa.existsByNavigationSessionIdAndEventType(navigationSessionId, eventType);
   }
+
+  @Override
+  public boolean existsBySessionId(UUID navigationSessionId) {
+    return jpa.existsByNavigationSessionId(navigationSessionId);
+  }
+
+  @Override
+  public boolean existsBySessionIdAndSiteId(UUID navigationSessionId, UUID siteId) {
+    return jpa.existsByNavigationSessionIdAndSiteId(navigationSessionId, siteId);
+  }
+
+  @Override
+  public boolean existsBySessionIdAndSiteIdAndType(UUID navigationSessionId, UUID siteId,
+                                                  NavigationEventType eventType) {
+    return jpa.existsByNavigationSessionIdAndSiteIdAndEventType(navigationSessionId, siteId, eventType);
+  }
 }

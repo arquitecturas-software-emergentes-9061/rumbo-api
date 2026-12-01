@@ -1,8 +1,14 @@
 package com.uitopic.rumbo.analytics.interfaces.rest;
 
+import com.uitopic.rumbo.analytics.domain.exceptions.FeedbackConflictException;
+import com.uitopic.rumbo.analytics.domain.exceptions.IncidentReportNotFoundException;
 import com.uitopic.rumbo.analytics.domain.exceptions.InvalidDateRangeException;
+import com.uitopic.rumbo.analytics.domain.exceptions.InvalidFeedbackLocationException;
 import com.uitopic.rumbo.analytics.domain.exceptions.MetricsUnavailableException;
+import com.uitopic.rumbo.analytics.domain.exceptions.SessionAlreadyRatedException;
 import com.uitopic.rumbo.analytics.domain.exceptions.SessionFeedbackNotFoundException;
+import com.uitopic.rumbo.analytics.domain.exceptions.SessionNotFinishedException;
+import com.uitopic.rumbo.analytics.domain.exceptions.SessionSiteMismatchException;
 import com.uitopic.rumbo.shared.interfaces.rest.ProblemDetails;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -36,6 +42,36 @@ public class AnalyticsExceptionHandler {
   @ExceptionHandler(SessionFeedbackNotFoundException.class)
   ProblemDetail sessionFeedbackNotFound(SessionFeedbackNotFoundException exception) {
     return ProblemDetails.of(HttpStatus.NOT_FOUND, SessionFeedbackNotFoundException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(IncidentReportNotFoundException.class)
+  ProblemDetail incidentReportNotFound(IncidentReportNotFoundException exception) {
+    return ProblemDetails.of(HttpStatus.NOT_FOUND, IncidentReportNotFoundException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(FeedbackConflictException.class)
+  ProblemDetail feedbackConflict(FeedbackConflictException exception) {
+    return ProblemDetails.of(HttpStatus.CONFLICT, FeedbackConflictException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(SessionAlreadyRatedException.class)
+  ProblemDetail sessionAlreadyRated(SessionAlreadyRatedException exception) {
+    return ProblemDetails.of(HttpStatus.CONFLICT, SessionAlreadyRatedException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(SessionNotFinishedException.class)
+  ProblemDetail sessionNotFinished(SessionNotFinishedException exception) {
+    return ProblemDetails.of(HttpStatus.CONFLICT, SessionNotFinishedException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(SessionSiteMismatchException.class)
+  ProblemDetail sessionSiteMismatch(SessionSiteMismatchException exception) {
+    return ProblemDetails.of(HttpStatus.UNPROCESSABLE_ENTITY, SessionSiteMismatchException.CODE, exception.getMessage());
+  }
+
+  @ExceptionHandler(InvalidFeedbackLocationException.class)
+  ProblemDetail invalidFeedbackLocation(InvalidFeedbackLocationException exception) {
+    return ProblemDetails.of(HttpStatus.UNPROCESSABLE_ENTITY, InvalidFeedbackLocationException.CODE, exception.getMessage());
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)

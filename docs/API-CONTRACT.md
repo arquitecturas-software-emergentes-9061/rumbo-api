@@ -289,7 +289,11 @@ The endpoint is enabled by default; `rumbo.navigation.routes.enabled` can disabl
 
 `GET /api/v1/navigation/destinations` returns the patient directory over current published maps, with site, destination node, name and floor number when known. The administrative site-specific directory keeps its ownership check.
 
-`GET /api/v1/navigation/sites/{siteId}/beacons` returns the iBeacon identities of the configured survey for the current published model. `POST /api/v1/navigation/sites/{siteId}/position` accepts `observations` with `uuid`, `major`, `minor`, `rssiDbm` and `timestampUtc`. Both require a patient or site-owning administrator. A matched reference returns its node, map and plan versions, coordinates, scale and observation timestamp. Absent, stale or ambiguous signals return `204`. The server loads surveyed fingerprints from the configured `rumbo.navigation.ble-survey` resource.
+`GET /api/v1/navigation/sites/{siteId}/beacons` returns active iBeacon identities compatible with the current published map. `POST /api/v1/navigation/sites/{siteId}/position` accepts `observations` with `uuid`, `major`, `minor`, `rssiDbm` and `timestampUtc`. Both require a patient or site-owning administrator. A matched reference returns its node, map and plan versions, coordinates, scale and observation timestamp. Absent, stale or ambiguous signals return `204`.
+
+Site-owning administrators can submit `POST /api/v1/navigation/sites/{siteId}/signal-surveys` with `modelVersionId`, `floorId`, `nodeId`, `capturedAt` and `signals`. Each signal includes `uuid`, `major`, `minor`, `rssiDbm`, `sampleCount` and `dispersionDb`. The server requires at least two distinct registered beacons, at least three samples per signal, and at most 6 dB dispersion. It returns `201`, `409` if the map version changed, or `422` for a capture that fails validation.
+
+`GET /api/v1/navigation/sites/{siteId}/signal-surveys` lists that site's captures with their `active` status. Captures are stored in PostgreSQL and remain in history when a map or referenced beacon changes. Resolution requires usable captures at two distinct nodes. Production no longer reads the legacy survey JSON.
 
 ### Current provisional endpoint
 

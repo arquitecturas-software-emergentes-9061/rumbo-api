@@ -4,12 +4,15 @@ import com.uitopic.rumbo.planning.application.internal.exceptions.InvalidBeaconA
 import com.uitopic.rumbo.planning.application.internal.exceptions.PlanningSiteNotFoundException;
 import com.uitopic.rumbo.planning.domain.model.commands.SaveBeaconCommand;
 import com.uitopic.rumbo.planning.domain.model.entities.Beacon;
+import com.uitopic.rumbo.planning.domain.model.events.BeaconCalibrationChangedEvent;
 import com.uitopic.rumbo.planning.domain.repositories.BeaconRepository;
 import com.uitopic.rumbo.planning.domain.repositories.PlanSpatialReferenceRepository;
 import com.uitopic.rumbo.planning.domain.repositories.SiteRepository;
 import com.uitopic.rumbo.planning.domain.services.BeaconCommandService;
 import com.uitopic.rumbo.subscriptions.interfaces.acl.QuotaResource;
 import java.util.UUID;
+import java.util.Objects;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,15 +22,18 @@ public class BeaconCommandServiceImpl implements BeaconCommandService {
   private final SiteRepository sites;
   private final PlanSpatialReferenceRepository plans;
   private final BeaconRepository beacons;
+  private final ApplicationEventPublisher events;
 
   private final PlanningQuotaGuard quotas;
 
   public BeaconCommandServiceImpl(SiteRepository sites, PlanSpatialReferenceRepository plans,
-                                  BeaconRepository beacons, PlanningQuotaGuard quotas) {
+                                  BeaconRepository beacons, PlanningQuotaGuard quotas,
+                                  ApplicationEventPublisher events) {
     this.quotas = quotas;
     this.sites = sites;
     this.plans = plans;
     this.beacons = beacons;
+    this.events = events;
   }
 
   @Override
@@ -52,6 +58,13 @@ public class BeaconCommandServiceImpl implements BeaconCommandService {
         current.identifier());
     requireAnchor(updated);
     if (!beacons.update(updated)) throw new PlanningSiteNotFoundException();
+    if (!current.floorId().equals(updated.floorId()) || current.active() != updated.active() ||
+        !Objects.equals(current.x(), updated.x()) || !Objects.equals(current.y(), updated.y()) ||
+        !Objects.equals(current.proximityUuid(), updated.proximityUuid()) ||
+        !Objects.equals(current.major(), updated.major()) || !Objects.equals(current.minor(), updated.minor()) ||
+        !Objects.equals(current.txPowerDbm(), updated.txPowerDbm())) {
+      events.publishEvent(new BeaconCalibrationChangedEvent(siteId, beaconId));
+    }
     return updated;
   }
 
@@ -66,6 +79,7 @@ public class BeaconCommandServiceImpl implements BeaconCommandService {
     }
     if (active) requireAnchor(current);
     if (!beacons.updateActive(siteId, beaconId, active)) throw new PlanningSiteNotFoundException();
+    if (current.active() != active) events.publishEvent(new BeaconCalibrationChangedEvent(siteId, beaconId));
     return beacons.findBySiteAndId(siteId, beaconId).orElseThrow(PlanningSiteNotFoundException::new);
   }
 

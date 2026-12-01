@@ -50,12 +50,14 @@ public class BeaconRepositoryImpl implements BeaconRepository {
   public List<Beacon> findBySite(UUID siteId, UUID floorId) {
     if (floorId == null) {
       return jdbc.query("""
-          SELECT id, site_id, floor_id, identifier, x, y, active, name, proximity_uuid, major, minor, tx_power_dbm FROM positioning_beacons
+          SELECT id, site_id, floor_id, identifier, x, y, active, name, proximity_uuid, major, minor,
+            tx_power_dbm, calibration_revision FROM positioning_beacons
           WHERE site_id = ? ORDER BY identifier
           """, BeaconRepositoryImpl::map, siteId);
     }
     return jdbc.query("""
-        SELECT id, site_id, floor_id, identifier, x, y, active, name, proximity_uuid, major, minor, tx_power_dbm FROM positioning_beacons
+        SELECT id, site_id, floor_id, identifier, x, y, active, name, proximity_uuid, major, minor,
+          tx_power_dbm, calibration_revision FROM positioning_beacons
         WHERE site_id = ? AND floor_id = ? ORDER BY identifier
         """, BeaconRepositoryImpl::map, siteId, floorId);
   }
@@ -63,7 +65,8 @@ public class BeaconRepositoryImpl implements BeaconRepository {
   @Override
   public Optional<Beacon> findBySiteAndId(UUID siteId, UUID beaconId) {
     return jdbc.query("""
-        SELECT id, site_id, floor_id, identifier, x, y, active, name, proximity_uuid, major, minor, tx_power_dbm FROM positioning_beacons
+        SELECT id, site_id, floor_id, identifier, x, y, active, name, proximity_uuid, major, minor,
+          tx_power_dbm, calibration_revision FROM positioning_beacons
         WHERE site_id = ? AND id = ?
         """, BeaconRepositoryImpl::map, siteId, beaconId).stream().findFirst();
   }
@@ -101,6 +104,6 @@ public class BeaconRepositoryImpl implements BeaconRepository {
         rs.getObject("x", Double.class), rs.getObject("y", Double.class), rs.getBoolean("active"),
         rs.getString("name"), rs.getObject("proximity_uuid", UUID.class),
         rs.getObject("major", Integer.class), rs.getObject("minor", Integer.class),
-        rs.getObject("tx_power_dbm", Integer.class));
+        rs.getObject("tx_power_dbm", Integer.class), rs.getLong("calibration_revision"));
   }
 }

@@ -31,7 +31,7 @@ public class SiteFloorsController {
   public SiteFloorsController(ClinicStructureCommandService commands,ClinicStructureQueryService queries) {
     this.commands=commands; this.queries=queries;
   }
-  public record CreateFloorRequest(
+  public record FloorRequest(
       @NotNull @Digits(integer = 10, fraction = 0) @Min(Integer.MIN_VALUE) @Max(Integer.MAX_VALUE) BigDecimal number,
       @NotBlank @Size(min = 2, max = 100) String name,
       @Size(max = 250) String description) {}
@@ -42,8 +42,16 @@ public class SiteFloorsController {
   @PostMapping @ResponseStatus(HttpStatus.CREATED)
   @Operation(summary="Register a floor with a server-generated identity and unique site level")
   public Floor create(@AuthenticationPrincipal AuthenticatedPrincipal user,@PathVariable UUID siteId,
-      @Valid @RequestBody CreateFloorRequest request) {
+      @Valid @RequestBody FloorRequest request) {
     return commands.createFloor(user.userId(), siteId, request.number().intValueExact(),
+        request.name(), request.description());
+  }
+
+  @PutMapping("/{floorId}")
+  @Operation(summary="Update the level, name and description of a registered floor in an owned site")
+  public Floor update(@AuthenticationPrincipal AuthenticatedPrincipal user, @PathVariable UUID siteId,
+      @PathVariable UUID floorId, @Valid @RequestBody FloorRequest request) {
+    return commands.updateFloor(user.userId(), siteId, floorId, request.number().intValueExact(),
         request.name(), request.description());
   }
 }

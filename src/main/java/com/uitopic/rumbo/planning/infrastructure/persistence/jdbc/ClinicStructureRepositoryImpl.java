@@ -39,8 +39,7 @@ public class ClinicStructureRepositoryImpl implements ClinicStructureRepository 
 
   @Override public List<Floor> findFloors(UUID siteId) {
     return jdbc.query("SELECT id,site_id,floor_number,name,description FROM planning_floors WHERE site_id=? ORDER BY floor_number,id",
-        (rs, row) -> new Floor(rs.getObject("id",UUID.class),rs.getObject("site_id",UUID.class),
-            rs.getInt("floor_number"),rs.getString("name"),rs.getString("description")),siteId);
+        ClinicStructureRepositoryImpl::floor, siteId);
   }
 
   @Override public Floor createFloor(Floor floor) {
@@ -49,11 +48,34 @@ public class ClinicStructureRepositoryImpl implements ClinicStructureRepository 
       jdbc.update("INSERT INTO planning_floors(id,site_id,floor_number,name,description) VALUES (?,?,?,?,?)",
           floor.id(),floor.siteId(),floor.number(),floor.name(),floor.description());
     } catch (DataIntegrityViolationException error) {
-      if (error.getMostSpecificCause() instanceof SQLException sql && "23505".equals(sql.getSQLState()))
-        throw new ClinicStructureConflictException("FLOOR_NUMBER_EXISTS","A floor with this level already exists in the site");
-      throw error;
+      throw floorWriteError(error);
     }
     return floor;
+  }
+
+  @Override public Optional<Floor> updateFloor(Floor floor) {
+    try {
+      return jdbc.query("""
+          UPDATE planning_floors SET floor_number=?, name=?, description=?
+          WHERE id=? AND site_id=?
+          RETURNING id, site_id, floor_number, name, description
+          """, ClinicStructureRepositoryImpl::floor, floor.number(), floor.name(), floor.description(),
+          floor.id(), floor.siteId()).stream().findFirst();
+    } catch (DataIntegrityViolationException error) {
+      throw floorWriteError(error);
+    }
+  }
+
+  private static RuntimeException floorWriteError(DataIntegrityViolationException error) {
+    if (error.getMostSpecificCause() instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+      return new ClinicStructureConflictException("FLOOR_NUMBER_EXISTS", "A floor with this level already exists in the site");
+    }
+    return error;
+  }
+
+  private static Floor floor(ResultSet rs, int row) throws SQLException {
+    return new Floor(rs.getObject("id", UUID.class), rs.getObject("site_id", UUID.class),
+        rs.getInt("floor_number"), rs.getString("name"), rs.getString("description"));
   }
 
   private static Clinic clinic(ResultSet rs,int row) throws SQLException {

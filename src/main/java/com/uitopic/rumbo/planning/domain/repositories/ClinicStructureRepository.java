@@ -12,4 +12,5 @@ public interface ClinicStructureRepository {
   Clinic saveClinic(UUID ownerUserId, Clinic clinic);
   List<Floor> findFloors(UUID siteId);
   Floor createFloor(Floor floor);
+  Optional<Floor> updateFloor(Floor floor);
 }

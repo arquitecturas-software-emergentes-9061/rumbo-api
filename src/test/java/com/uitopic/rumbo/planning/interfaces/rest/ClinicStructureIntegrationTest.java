@@ -63,6 +63,58 @@ class ClinicStructureIntegrationTest {
   }
 
   @Test
+  void updatesExistingFloorAndPreservesIdentityAtThePlanLimit() throws Exception {
+    String owner = token("CLINIC_ADMIN");
+    subscribe(owner, "BASIC", false);
+    String site = createSite(owner, "{\"name\":\"Sede principal\"}");
+    String floors = SITES + "/" + site + "/floors";
+    String basement = id(mvc.perform(as(owner, post(floors)).contentType(MediaType.APPLICATION_JSON)
+        .content(FLOOR)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    for (int number : new int[] {0, 1}) {
+      mvc.perform(as(owner, post(floors)).contentType(MediaType.APPLICATION_JSON)
+          .content(json.writeValueAsString(Map.of("number", number, "name", "Piso " + number))))
+          .andExpect(status().isCreated());
+    }
+
+    String floor = floors + "/" + basement;
+    mvc.perform(as(owner, put(floor)).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"number\":0,\"name\":\"Duplicado\"}"))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FLOOR_NUMBER_EXISTS"));
+    mvc.perform(as(owner, put(floor)).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"number\":-2,\"name\":\" Sótano técnico \",\"description\":\"   \"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(basement))
+        .andExpect(jsonPath("$.siteId").value(site)).andExpect(jsonPath("$.name").value("Sótano técnico"));
+    mvc.perform(as(owner, get(floors))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(3)).andExpect(jsonPath("$[0].id").value(basement))
+        .andExpect(jsonPath("$[0].number").value(-2)).andExpect(jsonPath("$[0].description").isEmpty());
+    assertThat(jdbc.queryForObject("SELECT site_id FROM planning_floor_sites WHERE floor_id = ?",
+        UUID.class, UUID.fromString(basement))).isEqualTo(UUID.fromString(site));
+  }
+
+  @Test
+  void rejectsFloorUpdatesOutsideItsSiteOrOwner() throws Exception {
+    String owner = token("CLINIC_ADMIN");
+    String other = token("CLINIC_ADMIN");
+    String patient = token("PATIENT");
+    subscribe(owner, "ENTERPRISE", false);
+    String site = createSite(owner, "{\"name\":\"Sede principal\"}");
+    String secondSite = createSite(owner, "{\"name\":\"Segunda sede\"}");
+    String floors = SITES + "/" + site + "/floors";
+    String basement = id(mvc.perform(as(owner, post(floors)).contentType(MediaType.APPLICATION_JSON)
+        .content(FLOOR)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    String floor = floors + "/" + basement;
+    mvc.perform(as(other, put(floor)).contentType(MediaType.APPLICATION_JSON).content(FLOOR))
+        .andExpect(status().isNotFound());
+    mvc.perform(as(patient, put(floor)).contentType(MediaType.APPLICATION_JSON).content(FLOOR))
+        .andExpect(status().isForbidden());
+    mvc.perform(as(owner, put(SITES + "/" + secondSite + "/floors/" + basement))
+        .contentType(MediaType.APPLICATION_JSON).content(FLOOR)).andExpect(status().isNotFound());
+    mvc.perform(as(owner, put(floor)).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"number\":1.5,\"name\":\"Inválido\"}")).andExpect(status().isBadRequest());
+    mvc.perform(as(owner, get(floors))).andExpect(status().isOk()).andExpect(jsonPath("$[0].number").value(-1));
+  }
+
+  @Test
   void warnsOnMatchingAddressesAndHonorsExplicitAcknowledgement() throws Exception {
     String owner = token("CLINIC_ADMIN");
     subscribe(owner, "ENTERPRISE", false);
@@ -99,7 +151,8 @@ class ClinicStructureIntegrationTest {
   void exposesPlanningOperationsWithBearerSecurityInOpenApi() throws Exception {
     mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
         .andExpect(jsonPath("$.paths['/api/v1/clinics/me'].put.security[0].bearerAuth").isArray())
-        .andExpect(jsonPath("$.paths['/api/v1/sites/{siteId}/floors'].post.security[0].bearerAuth").isArray());
+        .andExpect(jsonPath("$.paths['/api/v1/sites/{siteId}/floors'].post.security[0].bearerAuth").isArray())
+        .andExpect(jsonPath("$.paths['/api/v1/sites/{siteId}/floors/{floorId}'].put.security[0].bearerAuth").isArray());
   }
 
   @Test

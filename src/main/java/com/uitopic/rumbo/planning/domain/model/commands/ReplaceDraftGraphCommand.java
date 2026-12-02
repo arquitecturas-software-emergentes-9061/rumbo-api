@@ -7,6 +7,7 @@ import com.uitopic.rumbo.planning.domain.model.valueobjects.NodeType;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.MapWall;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.MapDoor;
 import java.util.List;
+import com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -15,7 +16,12 @@ public record ReplaceDraftGraphCommand(UUID siteId, UUID mapId, UUID modelVersio
                                        long expectedRevision,
                                        List<NodeInput> nodes, List<ConnectionInput> connections,
                                        List<DestinationInput> destinations,
-                                       List<MapWall> walls, List<MapDoor> doors) {
+                                       List<MapWall> walls, List<MapDoor> doors, List<MapObstacle> obstacles) {
+  public ReplaceDraftGraphCommand(UUID siteId, UUID mapId, UUID modelVersionId,
+      long expectedRevision, List<NodeInput> nodes, List<ConnectionInput> connections,
+      List<DestinationInput> destinations, List<MapWall> walls, List<MapDoor> doors) {
+    this(siteId, mapId, modelVersionId, expectedRevision, nodes, connections, destinations, walls, doors, null);
+  }
   public ReplaceDraftGraphCommand(UUID siteId, UUID mapId, UUID modelVersionId,
                                   long expectedRevision, List<NodeInput> nodes,
                                   List<ConnectionInput> connections, List<DestinationInput> destinations) {
@@ -33,6 +39,7 @@ public record ReplaceDraftGraphCommand(UUID siteId, UUID mapId, UUID modelVersio
     destinations = List.copyOf(destinations);
     if (walls != null) walls = List.copyOf(walls);
     if (doors != null) doors = List.copyOf(doors);
+    if (obstacles != null) obstacles = List.copyOf(obstacles);
   }
 
   /** Node location in the stored floor-plan coordinate system. */

@@ -50,12 +50,14 @@ import org.springframework.transaction.annotation.Propagation;
 @Profile("postgres")
 public class IndoorMapRepositoryImpl implements IndoorMapRepository {
   private final IndoorMapJpaRepository roots;
+  private final MapObstaclePersistence obstacleStore;
 
   @PersistenceContext
   private EntityManager entityManager;
 
-  public IndoorMapRepositoryImpl(IndoorMapJpaRepository roots) {
+  public IndoorMapRepositoryImpl(IndoorMapJpaRepository roots, MapObstaclePersistence obstacleStore) {
     this.roots = roots;
+    this.obstacleStore = obstacleStore;
   }
 
   @Override
@@ -129,6 +131,8 @@ public class IndoorMapRepositoryImpl implements IndoorMapRepository {
     }
 
     UUID versionId = map.modelVersionId();
+    entityManager.createNativeQuery("DELETE FROM map_obstacles WHERE model_version_id = :versionId")
+        .setParameter("versionId", versionId).executeUpdate();
     entityManager.createNativeQuery("DELETE FROM map_doors WHERE model_version_id = :versionId")
         .setParameter("versionId", versionId).executeUpdate();
     entityManager.createNativeQuery("DELETE FROM map_walls WHERE model_version_id = :versionId")
@@ -153,6 +157,7 @@ public class IndoorMapRepositoryImpl implements IndoorMapRepository {
           space.widthUnits(), space.heightUnits(), scale == null ? null : scale.metersPerUnit()));
     }
     entityManager.flush();
+    obstacleStore.write(entityManager, versionId, map.obstacles());
     for (MapWall wall : map.walls()) {
       entityManager.createNativeQuery("INSERT INTO map_walls (id, model_version_id, floor_id, plan_version_id, x1, y1, x2, y2) VALUES (:id, :versionId, :floorId, :planId, :x1, :y1, :x2, :y2)")
           .setParameter("id", wall.id()).setParameter("versionId", versionId)
@@ -299,6 +304,7 @@ public class IndoorMapRepositoryImpl implements IndoorMapRepository {
       map.addDoor(new MapDoor((UUID) row[0], (UUID) row[1],
           ((Number) row[2]).doubleValue(), ((Number) row[3]).doubleValue()));
     }
+    obstacleStore.read(entityManager, modelVersionId).forEach(map::addObstacle);
     var nodeRows = entityManager.createQuery("select n from MapNodeJpaEntity n "
         + "where n.id.modelVersionId = :versionId order by n.id.elementId", MapNodeJpaEntity.class)
         .setParameter("versionId", modelVersionId).getResultList();

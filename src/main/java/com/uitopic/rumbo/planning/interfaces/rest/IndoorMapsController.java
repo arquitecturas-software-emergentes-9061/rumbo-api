@@ -1,5 +1,9 @@
 package com.uitopic.rumbo.planning.interfaces.rest;
 
+import com.uitopic.rumbo.planning.domain.services.IndoorMapQueryService;
+import com.uitopic.rumbo.planning.domain.model.valueobjects.MapPublicationValidation;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.http.CacheControl;
 import com.uitopic.rumbo.shared.infrastructure.documentation.openapi.configuration.OpenApiConfiguration;
 import com.uitopic.rumbo.planning.domain.model.commands.CreateDraftMapVersionCommand;
 import com.uitopic.rumbo.planning.domain.model.commands.PublishMapVersionCommand;
@@ -39,9 +43,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/sites/{siteId}/maps")
 public class IndoorMapsController {
   private final IndoorMapCommandService commands;
+  private final IndoorMapQueryService queries;
 
-  public IndoorMapsController(IndoorMapCommandService commands) {
+  public IndoorMapsController(IndoorMapCommandService commands,
+      IndoorMapQueryService queries) {
     this.commands = commands;
+    this.queries = queries;
   }
 
   /** Starts a site's first draft from its stored floor plans, so a new site can be edited and saved. */
@@ -85,6 +92,28 @@ public class IndoorMapsController {
     return ResponseEntity.created(graphLocation)
         .eTag("\"rev-" + draft.editRevision() + "\"")
         .body(DraftGraphResource.from(draft));
+  }
+
+  /** A GET assessment never mutates, archives, or publishes a version. */
+  @GetMapping("/{mapId}/versions/{versionId}/validation")
+  @Operation(summary = "Validate a saved draft without publishing",
+      description = "Requires the draft ETag in If-Match. Checks graph, geometry, scales and active beacon placement. "
+          + "A valid result describes only this snapshot; publishing always checks again.")
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "Assessment with valid flag and locatable issues; no state changes"),
+      @ApiResponse(responseCode = "400", description = "Malformed If-Match"),
+      @ApiResponse(responseCode = "403", description = "Administrator does not own the site"),
+      @ApiResponse(responseCode = "404", description = "Draft not found in this site"),
+      @ApiResponse(responseCode = "412", description = "Draft revision changed"),
+      @ApiResponse(responseCode = "422", description = "Stored graph contains invalid elements"),
+      @ApiResponse(responseCode = "428", description = "If-Match is required")
+  })
+  public ResponseEntity<MapPublicationValidation> validateDraft(
+      @PathVariable UUID siteId, @PathVariable UUID mapId, @PathVariable UUID versionId,
+      @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+    var result = queries.validateDraft(siteId, mapId, versionId, IndoorMapGraphController.expectedRevision(ifMatch));
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+        .eTag("\"rev-" + result.editRevision() + "\"").body(result);
   }
 
   /** Validates and publishes a draft version, returning its new state. */

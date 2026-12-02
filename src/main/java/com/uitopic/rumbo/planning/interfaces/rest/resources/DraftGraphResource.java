@@ -1,5 +1,6 @@
 package com.uitopic.rumbo.planning.interfaces.rest.resources;
 
+import com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle;
 import com.uitopic.rumbo.planning.domain.model.aggregates.IndoorMap;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.ConnectionType;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.ConnectionAccessibility;
@@ -20,7 +21,8 @@ public record DraftGraphResource(UUID siteId, UUID mapId, UUID modelVersionId,
                                  MapVersionStatus status, List<PlanResource> plans,
                                  List<NodeResource> nodes, List<ConnectionResource> connections,
                                  List<DestinationResource> destinations,
-                                 List<WallResource> walls, List<DoorResource> doors) {
+                                 List<WallResource> walls, List<DoorResource> doors,
+                                 List<MapObstacle> obstacles) {
   /** Builds a REST snapshot without exposing the Planning aggregate. */
   public static DraftGraphResource from(IndoorMap map) {
     Map<UUID, MapScale> scales = map.scales().stream()
@@ -43,7 +45,7 @@ public record DraftGraphResource(UUID siteId, UUID mapId, UUID modelVersionId,
         map.walls().stream().map(wall -> new WallResource(wall.id(), wall.floorId(),
             wall.planVersionId(), wall.x1(), wall.y1(), wall.x2(), wall.y2())).toList(),
         map.doors().stream().map(door -> new DoorResource(door.id(), door.wallId(),
-            door.from(), door.to())).toList());
+            door.from(), door.to())).toList(), map.obstacles());
   }
 
   /** Floor-plan coordinate bounds and optional confirmed physical scale. */

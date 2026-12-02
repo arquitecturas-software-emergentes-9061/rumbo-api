@@ -31,7 +31,8 @@ import org.springframework.test.context.DynamicPropertySource;
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.jpa.show-sql=false"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("postgres")
-@Import(IndoorMapRepositoryImpl.class)
+@Import({IndoorMapRepositoryImpl.class, MapObstaclePersistence.class,
+    org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration.class})
 @EnabledIfEnvironmentVariable(named = "RUMBO_TEST_DB_URL", matches = ".+")
 class IndoorMapRepositoryImplIntegrationTest {
   @DynamicPropertySource
@@ -44,6 +45,28 @@ class IndoorMapRepositoryImplIntegrationTest {
   @Autowired IndoorMapRepositoryImpl store;
   @Autowired EntityManager entityManager;
   @Autowired JdbcTemplate jdbc;
+
+  @Test
+  void storesPolygonHolesWithoutFlatteningThemIntoSolidBarriers() {
+    UUID floor = UUID.randomUUID(), plan = UUID.randomUUID();
+    var map = new IndoorMap(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    map.addPlan(new PlanCoordinateSpace(floor, plan, 100, 100));
+    var outer = java.util.List.of(
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(10, 10),
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(90, 10),
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(90, 90),
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(10, 90));
+    var hole = java.util.List.of(
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(40, 40),
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(60, 40),
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(60, 60),
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(40, 60));
+    var barrier = new com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle(UUID.randomUUID(), floor, plan,
+        com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle.Kind.OBSTACLE,
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Polygon(outer, java.util.List.of(hole)));
+    map.addObstacle(barrier); store.saveDraft(map); entityManager.clear();
+    assertEquals(java.util.List.of(barrier), store.findDraft(map.id(), map.modelVersionId()).orElseThrow().obstacles());
+  }
 
   @Test
   void savesAndReloadsEditableWallsAndDoorsWithTheDraftVersion() {

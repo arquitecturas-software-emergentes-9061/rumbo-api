@@ -199,7 +199,7 @@ public final class CandidateRouteGeometry {
     return true;
   }
 
-  private static boolean insideForAnyPart(Segment route, Polygon region) {
+  public static boolean insideForAnyPart(Segment route, Polygon region) {
     List<Double> cuts = cuts(route, List.of(region));
     for (int i = 1; i < cuts.size(); i++) {
       if (cuts.get(i) - cuts.get(i - 1) > EPS
@@ -229,7 +229,7 @@ public final class CandidateRouteGeometry {
       segment.from().y() + (segment.to().y() - segment.from().y()) * t);
   }
 
-  private static boolean contains(Polygon polygon, Point point) {
+  public static boolean contains(Polygon polygon, Point point) {
     if (!inRing(polygon.outer(), point)) return false;
     return polygon.holes().stream().noneMatch(hole -> inRing(hole, point));
   }

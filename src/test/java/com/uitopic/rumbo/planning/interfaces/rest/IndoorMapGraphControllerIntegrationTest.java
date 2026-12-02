@@ -60,10 +60,109 @@ class IndoorMapGraphControllerIntegrationTest {
   @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
   @Autowired IndoorMapRepository store;
   @Autowired ObjectMapper json;
+  @Autowired com.uitopic.rumbo.planning.domain.repositories.PublishedMapRepository publishedMaps;
+  @Autowired com.uitopic.rumbo.planning.domain.services.IndoorMapCommandService commands;
   @MockitoBean SiteOwnerGuard siteOwnerGuard;
 
   @BeforeEach void allowFixtureSites() {
     when(siteOwnerGuard.isOwner(any(), any())).thenReturn(true);
+  }
+
+  @Test
+  void validatesSavedRevisionWithoutPublishingAndReportsBeaconIssues() throws Exception {
+    var map = draft(); store.saveDraft(map);
+    String validation = publicationUrl(map) + "/validation";
+    mvc.perform(get(validation).header("If-Match", "\"rev-0\""))
+      .andExpect(status().isOk()).andExpect(header().string("ETag", "\"rev-0\""))
+      .andExpect(jsonPath("$.valid").value(true)).andExpect(jsonPath("$.editRevision").value(0))
+      .andExpect(jsonPath("$.issues.length()").value(0));
+    assertEquals("DRAFT", store.findDraft(map.id(), map.modelVersionId()).orElseThrow().status().name());
+    UUID beacon = UUID.randomUUID();
+    jdbc.update("INSERT INTO positioning_beacons (id, site_id, floor_id, identifier, x, y, active) VALUES (?, ?, ?, ?, 101, 1, true)",
+        beacon, map.siteId(), map.plans().getFirst().floorId(), "validation-" + beacon);
+    mvc.perform(get(validation).header("If-Match", "\"rev-0\""))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.valid").value(false))
+      .andExpect(jsonPath("$.issues[0].code").value("INVALID_BEACON_PLACEMENT"));
+    mvc.perform(get(url(map))).andExpect(status().isOk()).andExpect(header().string("ETag", "\"rev-0\""));
+    mvc.perform(get(validation).header("If-Match", "\"rev-1\""))
+      .andExpect(status().isPreconditionFailed());
+    mvc.perform(get(validation)).andExpect(status().isPreconditionRequired());
+    mvc.perform(get(validation).header("If-Match", "invalid")).andExpect(status().isBadRequest());
+    mvc.perform(get(validation.replace(map.siteId().toString(), UUID.randomUUID().toString()))
+        .header("If-Match", "\"rev-0\""))
+      .andExpect(status().isNotFound());
+    when(siteOwnerGuard.isOwner(any(), any())).thenReturn(false);
+    mvc.perform(get(validation).header("If-Match", "\"rev-0\""))
+      .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @WithMockUser(roles = "PATIENT")
+  void patientCannotRequestAdministrativeValidation() throws Exception {
+    var map = draft(); store.saveDraft(map);
+    mvc.perform(get(publicationUrl(map) + "/validation").header("If-Match", "\"rev-0\""))
+      .andExpect(status().isForbidden());
+  }
+
+  @Test
+  @org.springframework.security.test.context.support.WithAnonymousUser
+  void anonymousCannotRequestValidation() throws Exception {
+    mvc.perform(get("/api/v1/sites/" + UUID.randomUUID() + "/maps/" + UUID.randomUUID()
+        + "/versions/" + UUID.randomUUID() + "/validation").header("If-Match", "\"rev-0\""))
+      .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void obstaclesSurviveSaveReloadLegacyUpdatesPublicationAndSuccessorDraft() throws Exception {
+    var map = draft(); store.saveDraft(map);
+    var original = map.plans().getFirst();
+    var obstacle = new com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle(UUID.randomUUID(),
+        original.floorId(), original.planVersionId(),
+        com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle.Kind.OBSTACLE,
+        new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Polygon(List.of(
+          new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(40, 40),
+          new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(60, 40),
+          new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(60, 60),
+          new com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry.Point(40, 60)), List.of()));
+    var update = new GraphUpdateResource(nodeInputs(map), connectionInputs(map), List.of(), List.of(), List.of(), List.of(obstacle));
+    mvc.perform(put(url(map)).header("If-Match", "\"rev-0\"").contentType("application/json")
+        .content(json.writeValueAsString(update)))
+      .andExpect(status().isOk()).andExpect(header().string("ETag", "\"rev-1\""))
+      .andExpect(jsonPath("$.obstacles[0].id").value(obstacle.id().toString()));
+    mvc.perform(get(url(map))).andExpect(status().isOk())
+      .andExpect(jsonPath("$.obstacles[0].polygon.outer.length()").value(4));
+    var legacy = new GraphUpdateResource(nodeInputs(map), connectionInputs(map), List.of());
+    mvc.perform(put(url(map)).header("If-Match", "\"rev-1\"").contentType("application/json")
+        .content(json.writeValueAsString(legacy)))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.obstacles.length()").value(1));
+    var moved = new ArrayList<>(nodeInputs(map)); var target = moved.get(1);
+    moved.set(1, new GraphUpdateResource.NodeInputResource(target.id(), target.floorId(), target.planVersionId(), 90.0, 90.0, target.type()));
+    var crossing = new GraphUpdateResource(moved, connectionInputs(map), List.of());
+    mvc.perform(put(url(map)).header("If-Match", "\"rev-2\"").contentType("application/json")
+        .content(json.writeValueAsString(crossing)))
+      .andExpect(status().isUnprocessableEntity())
+      .andExpect(jsonPath("$.issues[0].code").value("CONNECTION_CROSSES_OBSTACLE"));
+    mvc.perform(get(url(map))).andExpect(status().isOk()).andExpect(header().string("ETag", "\"rev-2\""))
+      .andExpect(jsonPath("$.obstacles.length()").value(1));
+    mvc.perform(patch(publicationUrl(map)).header("If-Match", "\"rev-2\"")
+        .contentType("application/merge-patch+json").content("{\"status\":\"PUBLISHED\"}"))
+      .andExpect(status().isOk());
+    var published = publishedMaps.findBySite(map.siteId()).orElseThrow();
+    assertEquals(List.of(obstacle), published.obstacles());
+    var next = commands.handle(new com.uitopic.rumbo.planning.domain.model.commands.CreateDraftMapVersionCommand(
+        map.siteId(), map.id(), map.modelVersionId()));
+    assertEquals(List.of(obstacle), store.findDraft(map.id(), next.modelVersionId()).orElseThrow().obstacles());
+    var clear = new GraphUpdateResource(nodeInputs(next), connectionInputs(next), List.of(), List.of(), List.of(), List.of());
+    mvc.perform(put(url(next)).header("If-Match", "\"rev-0\"").contentType("application/json")
+        .content(json.writeValueAsString(clear)))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.obstacles.length()").value(0));
+    assertEquals(List.of(obstacle), publishedMaps.findBySite(map.siteId()).orElseThrow().obstacles());
+  }
+
+  @Test
+  void openApiExposesTheReadOnlyRevisionBoundAssessment() throws Exception {
+    mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+      .andExpect(jsonPath("$.paths['/api/v1/sites/{siteId}/maps/{mapId}/versions/{versionId}/validation'].get.responses['200']").exists());
   }
 
   @Test

@@ -75,12 +75,13 @@ public class PublishedModelsController {
       List<PublishedMapSnapshot.Node> nodes, List<PublishedMapSnapshot.Connection> connections,
       List<PublishedMapSnapshot.Destination> destinations,
       List<com.uitopic.rumbo.planning.domain.model.valueobjects.MapWall> walls,
-      List<com.uitopic.rumbo.planning.domain.model.valueobjects.MapDoor> doors) {
+      List<com.uitopic.rumbo.planning.domain.model.valueobjects.MapDoor> doors,
+      List<com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle> obstacles) {
     static ModelResource from(PublishedModelQueryService.View view) {
       var graph = view.graph();
       return new ModelResource(graph.siteId(), graph.mapId(), graph.modelVersionId(), "PUBLISHED", graph.plans(),
           view.floors().stream().map(floor -> new FloorLabel(floor.id(), floor.number(), floor.name())).toList(),
-          graph.nodes(), graph.connections(), graph.destinations(), graph.walls(), graph.doors());
+          graph.nodes(), graph.connections(), graph.destinations(), graph.walls(), graph.doors(), graph.obstacles());
     }
   }
 

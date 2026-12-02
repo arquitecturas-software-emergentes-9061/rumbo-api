@@ -8,7 +8,12 @@ import java.util.UUID;
 public record PublishedMapSnapshot(UUID siteId, UUID mapId, UUID modelVersionId,
                                    List<Plan> plans, List<Node> nodes,
                                    List<Connection> connections, List<Destination> destinations,
-                                   List<MapWall> walls, List<MapDoor> doors) {
+                                   List<MapWall> walls, List<MapDoor> doors, List<MapObstacle> obstacles) {
+  public PublishedMapSnapshot(UUID siteId, UUID mapId, UUID modelVersionId,
+      List<Plan> plans, List<Node> nodes, List<Connection> connections, List<Destination> destinations,
+      List<MapWall> walls, List<MapDoor> doors) {
+    this(siteId, mapId, modelVersionId, plans, nodes, connections, destinations, walls, doors, List.of());
+  }
   public PublishedMapSnapshot(UUID siteId, UUID mapId, UUID modelVersionId,
                               List<Plan> plans, List<Node> nodes,
                               List<Connection> connections, List<Destination> destinations) {
@@ -24,6 +29,7 @@ public record PublishedMapSnapshot(UUID siteId, UUID mapId, UUID modelVersionId,
     destinations = List.copyOf(destinations);
     walls = List.copyOf(walls);
     doors = List.copyOf(doors);
+    obstacles = List.copyOf(obstacles);
   }
 
   /** Coordinate frame and confirmed physical scale of one floor-plan version. */

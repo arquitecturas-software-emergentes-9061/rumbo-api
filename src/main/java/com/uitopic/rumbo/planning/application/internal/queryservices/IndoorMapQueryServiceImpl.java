@@ -1,5 +1,10 @@
 package com.uitopic.rumbo.planning.application.internal.queryservices;
 
+import com.uitopic.rumbo.planning.domain.repositories.BeaconRepository;
+import com.uitopic.rumbo.planning.domain.model.valueobjects.MapPublicationValidation;
+import com.uitopic.rumbo.planning.domain.exceptions.DraftGraphRevisionConflictException;
+import com.uitopic.rumbo.planning.domain.services.BeaconPublicationValidator;
+import java.util.ArrayList;
 import com.uitopic.rumbo.planning.application.internal.exceptions.MapVersionNotFoundException;
 import com.uitopic.rumbo.planning.domain.repositories.IndoorMapRepository;
 import com.uitopic.rumbo.planning.domain.model.aggregates.IndoorMap;
@@ -15,9 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("postgres")
 public class IndoorMapQueryServiceImpl implements IndoorMapQueryService {
   private final IndoorMapRepository repository;
+  private final BeaconRepository beacons;
 
-  public IndoorMapQueryServiceImpl(IndoorMapRepository repository) {
+  public IndoorMapQueryServiceImpl(IndoorMapRepository repository,
+      BeaconRepository beacons) {
     this.repository = repository;
+    this.beacons = beacons;
   }
 
   @Override
@@ -27,6 +35,20 @@ public class IndoorMapQueryServiceImpl implements IndoorMapQueryService {
         .orElseThrow(MapVersionNotFoundException::new);
     if (!map.siteId().equals(siteId)) throw new MapVersionNotFoundException();
     return map;
+  }
+
+  @Override
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public MapPublicationValidation validateDraft(
+      UUID siteId, UUID mapId, UUID versionId, long expectedRevision) {
+    var map = getDraft(siteId, mapId, versionId);
+    if (map.editRevision() != expectedRevision)
+      throw new DraftGraphRevisionConflictException();
+    var issues = new ArrayList<>(map.validateForPublication().issues());
+    issues.addAll(BeaconPublicationValidator
+        .validate(map, beacons.findBySite(siteId, null)).issues());
+    return new MapPublicationValidation(
+        siteId, mapId, versionId, map.editRevision(), issues.isEmpty(), issues);
   }
 
   @Override

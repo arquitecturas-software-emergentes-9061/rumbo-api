@@ -22,6 +22,8 @@ import com.uitopic.rumbo.planning.domain.model.valueobjects.SpatialCoordinate;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.PublishedMapSnapshot;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.MapWall;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.MapDoor;
+import com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle;
+import com.uitopic.rumbo.planning.domain.services.CandidateRouteGeometry;
 import com.uitopic.rumbo.shared.domain.model.aggregates.AbstractDomainAggregateRoot;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -53,6 +55,7 @@ public final class IndoorMap extends AbstractDomainAggregateRoot<UUID> {
   private final Map<UUID, MapDestination> destinations = new LinkedHashMap<>();
   private final Map<UUID, MapWall> walls = new LinkedHashMap<>();
   private final Map<UUID, MapDoor> doors = new LinkedHashMap<>();
+  private final Map<UUID, MapObstacle> obstacles = new LinkedHashMap<>();
 
   /** Starts an empty draft graph for one site and model version. */
   public IndoorMap(UUID id, UUID siteId, UUID modelVersionId) {
@@ -90,6 +93,7 @@ public final class IndoorMap extends AbstractDomainAggregateRoot<UUID> {
     }
     source.walls().forEach(draft::addWall);
     source.doors().forEach(draft::addDoor);
+    source.obstacles().forEach(draft::addObstacle);
     for (PublishedMapSnapshot.Connection connection : source.connections()) {
       draft.addConnection(connection.id(), connection.sourceNodeId(),
           connection.targetNodeId(), connection.type(), connection.distanceMeters(),
@@ -133,6 +137,22 @@ public final class IndoorMap extends AbstractDomainAggregateRoot<UUID> {
   public List<MapDestination> destinations() { return List.copyOf(destinations.values()); }
   public List<MapWall> walls() { return List.copyOf(walls.values()); }
   public List<MapDoor> doors() { return List.copyOf(doors.values()); }
+
+  public List<MapObstacle> obstacles() { return List.copyOf(obstacles.values()); }
+
+  public void addObstacle(MapObstacle obstacle) {
+    requireDraft();
+    var plan = plans.get(obstacle.planVersionId());
+    var rings = new ArrayList<>(obstacle.polygon().holes());
+    rings.add(obstacle.polygon().outer());
+    if (plan == null || !plan.floorId().equals(obstacle.floorId()) || obstacles.containsKey(obstacle.id())
+        || rings.stream().flatMap(List::stream).anyMatch(point -> point.x() < 0 || point.y() < 0
+            || point.x() > plan.widthUnits() || point.y() > plan.heightUnits())) {
+      reject(GraphIssueCode.INVALID_OBSTACLE_DATA, GraphElementType.OBSTACLE, obstacle.id(),
+          "Obstacle is duplicated or outside its floor-plan coordinate space");
+    }
+    obstacles.put(obstacle.id(), obstacle);
+  }
 
   public void addWall(MapWall wall) {
     requireDraft();
@@ -303,8 +323,25 @@ public final class IndoorMap extends AbstractDomainAggregateRoot<UUID> {
       reject(GraphIssueCode.DUPLICATE_CONNECTION, GraphElementType.CONNECTION, connection.id(),
           "Connection repeats a traversable link of the same type");
     }
-    if (!crossesFloor) validateWallCrossings(connection, source, target);
+    if (!crossesFloor) {
+      validateWallCrossings(connection, source, target);
+      validateObstacles(connection, source, target);
+    }
     connections.put(connection.id(), connection);
+  }
+
+  private void validateObstacles(MapConnection connection, MapNode source, MapNode target) {
+    var route = new CandidateRouteGeometry.Segment(
+        new CandidateRouteGeometry.Point(source.position().x(), source.position().y()),
+        new CandidateRouteGeometry.Point(target.position().x(), target.position().y()));
+    for (var obstacle : obstacles.values()) {
+      if (obstacle.floorId().equals(source.position().floorId())
+          && obstacle.planVersionId().equals(source.position().planVersionId())
+          && CandidateRouteGeometry.insideForAnyPart(route, obstacle.polygon())) {
+        reject(GraphIssueCode.CONNECTION_CROSSES_OBSTACLE, GraphElementType.CONNECTION, connection.id(),
+            "Connection traverses a modeled solid obstacle");
+      }
+    }
   }
 
   private void validateWallCrossings(MapConnection connection, MapNode source, MapNode target) {
@@ -397,6 +434,7 @@ public final class IndoorMap extends AbstractDomainAggregateRoot<UUID> {
       if (source.position().floorId().equals(target.position().floorId())) {
         try {
           validateWallCrossings(connection, source, target);
+          validateObstacles(connection, source, target);
         } catch (InvalidMapGraphException error) {
           issues.add(error.issue());
         }

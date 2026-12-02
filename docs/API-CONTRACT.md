@@ -20,7 +20,7 @@ The spatial core now also carries each connection's accessibility status: `UNKNO
 
 - Obstacles needed to validate traversable connections.
 
-Obstacles are **not yet persisted in the published spatial core**. A connection marked `ACCESSIBLE` records an explicit editor assertion, not independently validated obstacle clearance. Directory metadata does not establish that a route is accessible. PostgreSQL routing allows authenticated patients to navigate published maps and administrators to navigate their own sites. The existing `demo` route endpoint remains separate.
+Non-wall `OBSTACLE` and `WINDOW` polygons are persisted per model/floor-plan version, exported with the official snapshot, and copied to successor drafts. Older models without obstacle geometry retain an empty list; geometry is never invented or inferred during migration. A connection marked `ACCESSIBLE` records an explicit editor assertion, not independently verified physical corridor width or field accessibility. Directory metadata does not establish that a route is accessible. PostgreSQL routing allows authenticated patients to navigate published maps and administrators to navigate their own sites. The existing `demo` route endpoint remains separate.
 
 ### Coordinate convention for Planning
 
@@ -184,7 +184,7 @@ Both operations address an **existing DRAFT** version; they do not create a map,
 
 When a plan has editable walls, a `DOORWAY` connection must cross or end at a door opening on one of those walls. A recognized wall or door that cannot be associated safely stays visible in the editor for review; it is not silently removed from the interpretation preview. The editor blocks saving a graph with unresolved wall crossings.
 
-PR-243 also rejects a connection with a positive-length collinear overlap with a persisted wall, in either direction. Parallel disjoint links and endpoint-only contact remain permitted. The final wall/door geometry is checked again at publication, including walls added after connections. Rejections use the existing `422 INVALID_MAP_GRAPH` response and `CONNECTION_CROSSES_WALL` issue identifying the connection. A rejected graph replacement leaves its stored graph and ETag unchanged. These rules apply to modeled wall segments and associated door openings; the interpretation service's candidate polygons do not become persisted obstacles automatically.
+PR-243 also rejects a connection with a positive-length collinear overlap with a persisted wall, in either direction. Parallel disjoint links and endpoint-only contact remain permitted. The final wall/door geometry is checked again at publication, including walls added after connections. Rejections use the existing `422 INVALID_MAP_GRAPH` response and `CONNECTION_CROSSES_WALL` issue identifying the connection. A rejected graph replacement leaves its stored graph and ETag unchanged. These rules apply to modeled wall segments and associated door openings. The Web proposal adapter also adopts non-wall barrier polygons into `obstacles[]`; the API checks them when links are replaced and again at publication. Rejected edits preserve the stored graph and ETag.
 
 Example `PUT` body (`verticalPenalty`, `accessibility`, and each destination's `specialty` are optional):
 
@@ -230,7 +230,7 @@ PR-242: the Web editor sends its saved draft ETag in `If-Match`. When supplied, 
 - `409 Conflict`: the version exists but is no longer `DRAFT`.
 - `422 Unprocessable Entity`: graph validation failed; response `code: "INVALID_MAP_GRAPH"` and `issues[]` with `code`, `elementType`, `elementId` (null only for graph-wide issues) and `message`. The draft remains `DRAFT` and the previous `PUBLISHED` version is unchanged.
 
-Publication currently requires a confirmed scale for every plan, at least one access and destination, one connected graph, and directed reachability of each destination. Cross-floor links must be stairs, ramp, or elevator when added to the draft. It persists each connection's declared accessibility, but obstacle clearance is not yet validated.
+Publication currently requires a confirmed scale for every plan, at least one access and destination, one connected graph, and directed reachability of each destination. Cross-floor links must be stairs, ramp, or elevator when added to the draft. It persists each connection's declared accessibility, and rejects paths through persisted solid polygons; it does not certify real-world passage widths.
 
 ## Destination search — implemented with `demo` data
 
@@ -251,12 +251,12 @@ This endpoint is enabled by default for loopback-only local review; the feature 
 
 ## Published route calculation — implemented for local review
 
-The TS-12 calculator reads only the current published graph through the `navigation` repository port. A* minimizes the sum of each traversed connection's persisted `weight + verticalPenalty`, follows one-way links, and returns no route when the goal is unreachable. On a single floor-plan coordinate system it scales Euclidean distance by the minimum observed cost per geometric meter across links, giving a lower bound on remaining cost. For mixed floors or plans, it uses a zero heuristic. With `accessibleOnly=true`, it traverses only links explicitly marked `ACCESSIBLE`; `UNKNOWN` and `INACCESSIBLE` are excluded. Obstacles are not modeled yet, so an `ACCESSIBLE` status alone cannot prove physical clearance.
+The TS-12 calculator reads only the current published graph through the `navigation` repository port. A* minimizes the sum of each traversed connection's persisted `weight + verticalPenalty`, follows one-way links, and returns no route when the goal is unreachable. On a single floor-plan coordinate system it scales Euclidean distance by the minimum observed cost per geometric meter across links, giving a lower bound on remaining cost. For mixed floors or plans, it uses a zero heuristic. With `accessibleOnly=true`, it traverses only links explicitly marked `ACCESSIBLE`; `UNKNOWN` and `INACCESSIBLE` are excluded. Planning validates intersections with persisted obstacle polygons at save/publication. An `ACCESSIBLE` status alone still cannot prove physical passage width or conditions on site.
 
 `GET /api/v1/sites/{siteId}/routes?from={nodeId}&to={nodeId}&accessibleOnly={boolean}`
 
 - `siteId`, `from` and `to` are required UUIDs. `accessibleOnly` is optional and defaults to `false`.
-- Both nodes must belong to the current published version of the site. Calculation uses persisted graph weights, connection accessibility and vertical connection penalties. It cannot include nonexistent links; obstacle crossing is not yet checked.
+- Both nodes must belong to the current published version of the site. Calculation uses persisted graph weights, connection accessibility and vertical connection penalties. It cannot include nonexistent links; persisted obstacle crossing is checked by Planning before publication.
 - `200 OK`: `siteId`, `modelVersionId`, `totalDistanceMeters`, `totalCost`, ordered `nodes[]`, ordered `links[]`, and `verticalSections[]`. Each node identifies its floor, node and coordinates; each link identifies its endpoints, type, physical distance, persisted weight, vertical penalty and accessibility. Each vertical section identifies a cross-floor link, its position in `links[]` (`linkIndex`), both floors and the applied cost. A same-floor route has `verticalSections: []`. `totalCost` sums applied weights and penalties and can differ from physical distance.
 - `400 Bad Request`: invalid parameters, or existing nodes from different sites or outside `{siteId}`.
 - `404 Not Found`: a node or published model is missing, or no compatible route exists. Never return a partial route.
@@ -285,7 +285,7 @@ Example `200` response:
 }
 ```
 
-The endpoint is enabled by default; `rumbo.navigation.routes.enabled` can disable it. A `PATIENT` JWT or a site-owning `CLINIC_ADMIN` JWT is required (`401` without authentication, `403` without permission). Obstacle validation remains pending. The Sprint Backlog shows a global `/api/v1/routes?from&to`; the team accepted the site-scoped path in ADR 001. The TS-13 latency test uses a published synthetic grid of 300 nodes and 565 links, 10 warm-ups and 30 timed MockMvc requests through PostgreSQL 16. In the local `clean verify` run of 2026-11-04 before IAM integration, p95 was 16 ms and the maximum was 17 ms. That measurement is historical and does not establish latency after this merge. MockMvc omits network transit.
+The endpoint is enabled by default; `rumbo.navigation.routes.enabled` can disable it. A `PATIENT` JWT or a site-owning `CLINIC_ADMIN` JWT is required (`401` without authentication, `403` without permission). Planning rejects connections through modeled solid polygons before they can enter the published graph; minimum physical clearance remains outside this validation. The Sprint Backlog shows a global `/api/v1/routes?from&to`; the team accepted the site-scoped path in ADR 001. The TS-13 latency test uses a published synthetic grid of 300 nodes and 565 links, 10 warm-ups and 30 timed MockMvc requests through PostgreSQL 16. In the local `clean verify` run of 2026-11-04 before IAM integration, p95 was 16 ms and the maximum was 17 ms. That measurement is historical and does not establish latency after this merge. MockMvc omits network transit.
 
 `GET /api/v1/navigation/destinations` returns the patient directory over current published maps, with site, destination node, name and floor number when known. The administrative site-specific directory keeps its ownership check.
 
@@ -471,6 +471,19 @@ After request validation, an inactive or missing plan returns `404 PLAN_NOT_FOUN
 Enterprise returns `409 PLAN_REQUIRES_SALES_CONTACT`, and an administrator without
 a registered clinic returns `409 ORGANIZATION_REQUIRED`. Provider failures retain
 the existing `503 PAYMENTS_UNAVAILABLE` / `502 PAYMENT_PROVIDER_ERROR` behavior.
+
+After paying or cancelling, Stripe returns the payer to
+`rumbo.subscriptions.checkout.success-url` or `.cancel-url` (`CHECKOUT_SUCCESS_URL`,
+`CHECKOUT_CANCEL_URL`), with `{ORDER_ID}` replaced by the order id. Both come only
+from configuration, never from the request. Locally they default to
+`http://localhost:4200/subscriptions/payment-result?...`; the `rumbo-api-demo` profile
+defaults them to `https://rumbo-web-rho.vercel.app/subscriptions/payment-result?...`.
+With Stripe enabled the API does not start if a return URL is not an absolute
+`http(s)` URL or lacks `{ORDER_ID}`. A URL on `localhost`, `127.x`, `0.0.0.0` or `::1`
+is only logged as a warning, except where
+`rumbo.subscriptions.checkout.require-public-return-urls=true` (only the demo profile):
+there it stops the start, so a deploy with local return URLs fails its health check
+on purpose. The redirect does not confirm anything: only the signed webhook does.
 
 `GET /api/v1/subscriptions/payment-orders/{orderId}` returns `200` only to the
 order's owner; foreign or missing orders return `404 PAYMENT_ORDER_NOT_FOUND`.
@@ -695,3 +708,23 @@ An exhausted quota returns HTTP 409 with code `PLAN_QUOTA_EXCEEDED`, integer
 `limit` and message `Your plan allows at most N sites` (or `floors` / `beacons`).
 Rejected registrations insert no row. Reads, edits and deletions retain their behavior.
 An empty property and its JSON null represent an unlimited resource.
+
+
+### PR-270 / PR-271 / PR-275 — Persistent obstacles
+
+Draft graph GET/PUT and the published-map response add `obstacles[]`:
+`{id, floorId, planVersionId, kind: OBSTACLE|WINDOW, polygon: {outer: [{x,y}], holes: [[{x,y}]]}}`.
+Coordinates use the original plan units. Rings must be finite, simple and non-degenerate; holes must lie strictly inside the outer ring and must not touch or overlap. The domain accepts up to 4096 vertices per ring, 64 holes and 16384 total vertices. A repeated closing vertex is normalized.
+
+The new migration `V202612011200__planning_map_obstacles.sql` stores polygons as JSONB with versioned identity and a composite FK to the floor-plan coordinate space. Existing migrations are unchanged. An omitted/null `obstacles` property preserves saved geometry for older clients; an explicit empty array removes obstacles from that draft only. Full replacement remains atomic under `If-Match`.
+
+The geometry test partitions a segment at polygon-boundary intersections and checks each interval. It handles concave shapes, wholly-contained paths, reverse direction and holes. A positive-length path through a solid region (including its outer boundary) returns `422 INVALID_MAP_GRAPH` with `CONNECTION_CROSSES_OBSTACLE` and the connection ID. A path wholly inside a polygon hole is allowed. Cross-floor links keep their existing vertical-connector rules; the validator does not interpolate coordinates between different floor plans.
+
+### PR-281 — Assess a saved draft without publishing
+
+`GET /api/v1/sites/{siteId}/maps/{mapId}/versions/{versionId}/validation`
+requires an owning `CLINIC_ADMIN` and `If-Match: "rev-N"`. It returns `200`, `Cache-Control: no-store`, the same ETag and:
+`{siteId, mapId, modelVersionId, editRevision, valid, issues: [{code,elementType,elementId,message}]}`.
+Graph integrity, scale, modeled geometry and active beacon placement use the existing domain rules in a repeatable-read transaction. No version changes state, no revision advances, no event is emitted and the previous official model remains visible. Structural corruption on read uses the existing `422` error contract. Missing/invalid ETags return `428`/`400`; stale revisions return `412`; wrong-site/missing drafts return `404`; missing authentication or ownership returns `401`/`403`.
+
+A successful assessment applies to that snapshot only. Web invalidates the assessment on save/reload and requires explicit confirmation. The existing publication PATCH still revalidates the graph and current beacon inventory within the publication transaction; validation never reserves a future publication.

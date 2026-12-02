@@ -33,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("postgres")
 public class PublishedMapRepositoryImpl implements PublishedMapRepository {
   @PersistenceContext private EntityManager entityManager;
+  private final MapObstaclePersistence obstacleStore;
+  public PublishedMapRepositoryImpl(MapObstaclePersistence obstacleStore) { this.obstacleStore = obstacleStore; }
 
   @Override
   @Transactional(readOnly = true)
@@ -125,7 +127,7 @@ public class PublishedMapRepositoryImpl implements PublishedMapRepository {
           ((Number) row[2]).doubleValue(), ((Number) row[3]).doubleValue()));
     }
     return Optional.of(new PublishedMapSnapshot(siteId, mapId, versionId,
-        plans, nodes, connections, destinations, walls, doors));
+        plans, nodes, connections, destinations, walls, doors, obstacleStore.read(entityManager, versionId)));
   }
 
   @Override

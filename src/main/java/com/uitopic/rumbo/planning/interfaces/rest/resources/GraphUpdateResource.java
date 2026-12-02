@@ -7,6 +7,7 @@ import com.uitopic.rumbo.planning.domain.model.valueobjects.DirectoryEntryType;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.NodeType;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.MapWall;
 import com.uitopic.rumbo.planning.domain.model.valueobjects.MapDoor;
+import com.uitopic.rumbo.planning.domain.model.valueobjects.MapObstacle;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
@@ -18,7 +19,13 @@ public record GraphUpdateResource(
     @NotNull List<@NotNull @Valid ConnectionInputResource> connections,
     @NotNull List<@NotNull @Valid DestinationInputResource> destinations,
     List<@NotNull @Valid WallInputResource> walls,
-    List<@NotNull @Valid DoorInputResource> doors) {
+    List<@NotNull @Valid DoorInputResource> doors,
+    List<@NotNull @Valid MapObstacle> obstacles) {
+
+  public GraphUpdateResource(List<NodeInputResource> nodes, List<ConnectionInputResource> connections,
+      List<DestinationInputResource> destinations, List<WallInputResource> walls, List<DoorInputResource> doors) {
+    this(nodes, connections, destinations, walls, doors, null);
+  }
 
   public GraphUpdateResource(List<NodeInputResource> nodes,
                              List<ConnectionInputResource> connections,
@@ -42,7 +49,7 @@ public record GraphUpdateResource(
         walls == null ? null : walls.stream().map(wall -> new MapWall(wall.id(), wall.floorId(),
             wall.planVersionId(), wall.x1(), wall.y1(), wall.x2(), wall.y2())).toList(),
         doors == null ? null : doors.stream().map(door -> new MapDoor(
-            door.id(), door.wallId(), door.from(), door.to())).toList());
+            door.id(), door.wallId(), door.from(), door.to())).toList(), obstacles);
   }
 
   public record WallInputResource(@NotNull UUID id, @NotNull UUID floorId,

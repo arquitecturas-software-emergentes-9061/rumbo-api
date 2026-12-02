@@ -37,7 +37,12 @@ public class PlanningPublishedMapFacadeImpl implements PlanningPublishedMapFacad
 
   @Override
   public List<VisitorDestination> visitorDirectory() {
-    return repository.visitorDirectory().stream()
+    return visitorDirectory(null);
+  }
+
+  @Override
+  public List<VisitorDestination> visitorDirectory(UUID siteId) {
+    return repository.visitorDirectory(siteId).stream()
         .map(d -> new VisitorDestination(d.id(), d.siteId(), d.siteName(), d.nodeId(),
             d.floor(), d.kind(), d.name(), d.specialty())).toList();
   }

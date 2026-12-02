@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
+import com.uitopic.rumbo.planning.infrastructure.persistence.jdbc.VisitorSites;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
@@ -32,14 +33,40 @@ import org.springframework.web.context.request.WebRequest;
 @SecurityRequirement(name = "bearerAuth")
 public class PublishedModelsController {
   private final PublishedModelQueryService queries;
-  public PublishedModelsController(PublishedModelQueryService queries) { this.queries = queries; }
+  private final VisitorSites visitorSites;
+  public PublishedModelsController(PublishedModelQueryService queries,
+      VisitorSites visitorSites) {
+    this.queries = queries;
+    this.visitorSites = visitorSites;
+  }
+
+  @GetMapping("/api/v1/visitor-sites")
+  public ResponseEntity<?> visitorCatalog(@AuthenticationPrincipal AuthenticatedPrincipal caller) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(visitorSites.catalog(caller != null && caller.isClinicAdmin() ? caller.userId() : null));
+  }
+
+  public record VisitorVisibility(boolean visible) {}
+
+  @GetMapping("/api/v1/sites/{siteId}/visitor-visibility")
+  @PreAuthorize("hasRole('CLINIC_ADMIN') and @siteOwnerGuard.isOwner(authentication, #siteId)")
+  public VisitorVisibility visitorVisibility(@PathVariable UUID siteId) {
+    return new VisitorVisibility(visitorSites.visible(siteId));
+  }
+
+  @PutMapping("/api/v1/sites/{siteId}/visitor-visibility")
+  @PreAuthorize("hasRole('CLINIC_ADMIN') and @siteOwnerGuard.isOwner(authentication, #siteId)")
+  public VisitorVisibility setVisitorVisibility(@PathVariable UUID siteId, @RequestBody VisitorVisibility request) {
+    visitorSites.setVisible(siteId, request.visible());
+    return request;
+  }
 
   @GetMapping("/api/v1/published-sites")
   @PreAuthorize("hasAnyRole('PATIENT', 'CLINIC_ADMIN')")
-  @Operation(summary = "List sites with an official map", description = "Patients see published sites; administrators see only their own.")
+  @Operation(summary = "List sites with an official map", description = "Patients see visitor-enabled sites; administrators see only their own.")
   public ResponseEntity<List<PublishedSite>> catalog(@AuthenticationPrincipal AuthenticatedPrincipal caller) {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-        .body(queries.catalog(caller.isClinicAdmin() ? caller.userId() : null));
+        .body(caller.isClinicAdmin() ? queries.catalog(caller.userId()) : visitorSites.catalog(null).stream()
+            .map(site -> new PublishedSite(site.id(), site.name())).toList());
   }
 
   public record FloorLabel(UUID id, int number, String name) {}
@@ -58,7 +85,7 @@ public class PublishedModelsController {
   }
 
   @GetMapping("/api/v1/sites/{siteId}/published-map")
-  @PreAuthorize("hasRole('PATIENT') or (hasRole('CLINIC_ADMIN') and @siteOwnerGuard.isOwner(authentication, #siteId))")
+  @PreAuthorize("((hasRole('PATIENT') or isAnonymous()) and @visitorSites.canVisit(#siteId)) or (hasRole('CLINIC_ADMIN') and @siteOwnerGuard.isOwner(authentication, #siteId))")
   @Operation(summary = "Synchronize a site's current published model", description = "The model version is immutable. "
       + "Send If-None-Match to revalidate a previous ETag. Draft and archived versions are excluded.")
   @Parameter(name = "If-None-Match", in = ParameterIn.HEADER, description = "ETag of the previously synchronized official version")
@@ -71,11 +98,13 @@ public class PublishedModelsController {
     if (view.isEmpty()) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(
         ProblemDetails.of(HttpStatus.NOT_FOUND, "PUBLISHED_MAP_NOT_FOUND", "No published map is available"));
     String etag = "\"map-" + view.get().graph().modelVersionId() + "\"";
-    var cache = CacheControl.noCache().cachePrivate();
-    // checkNotModified already writes ETag to the servlet response; adding it again
-    // produces two values on a real HTTP connection and breaks client revalidation.
+    // no-transform: a proxy that compresses the response (Cloudflare on Render) must not turn the ETag into a weak
+    // one, because the mobile app compares it with the version it synchronized.
+    var cache = CacheControl.noCache().cachePrivate().noTransform();
+    // checkNotModified already writes ETag to the servlet response on every GET, for 304 and for 200; adding it
+    // again produces two values on a real HTTP connection ("map-x", "map-x") and the app rejects the map.
     if (request.checkNotModified(etag)) return ResponseEntity.status(HttpStatus.NOT_MODIFIED).cacheControl(cache).build();
-    return ResponseEntity.ok().cacheControl(cache).eTag(etag).body(ModelResource.from(view.get()));
+    return ResponseEntity.ok().cacheControl(cache).body(ModelResource.from(view.get()));
   }
 
   @ExceptionHandler(InvalidPublishedMapDataException.class)

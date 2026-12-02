@@ -2,6 +2,8 @@ package com.uitopic.rumbo.navigation.interfaces.rest;
 
 import com.uitopic.rumbo.planning.interfaces.acl.PlanningPublishedMapFacade;
 import java.util.List;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,9 +18,10 @@ public class VisitorDirectoryController {
 
   public VisitorDirectoryController(PlanningPublishedMapFacade maps) { this.maps = maps; }
 
-  @GetMapping("/api/v1/navigation/destinations")
-  @PreAuthorize("hasRole('PATIENT')")
-  public List<PlanningPublishedMapFacade.VisitorDestination> publishedDestinations() {
-    return maps.visitorDirectory();
+  @GetMapping("/api/v1/navigation/sites/{siteId}/destinations")
+  @PreAuthorize("((hasRole('PATIENT') or isAnonymous()) and @visitorSites.canVisit(#siteId)) or (hasRole('CLINIC_ADMIN') and @siteOwnerGuard.isOwner(authentication, #siteId))")
+  public List<PlanningPublishedMapFacade.VisitorDestination> siteDestinations(@PathVariable UUID siteId) {
+    return maps.visitorDirectory(siteId);
   }
+
 }

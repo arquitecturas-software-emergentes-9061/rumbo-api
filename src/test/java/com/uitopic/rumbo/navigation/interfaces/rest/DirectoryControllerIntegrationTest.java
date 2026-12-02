@@ -1,9 +1,10 @@
 package com.uitopic.rumbo.navigation.interfaces.rest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
-import static org.hamcrest.Matchers.hasItem;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -98,17 +99,31 @@ class DirectoryControllerIntegrationTest {
   }
 
   @Test
-  @WithMockUser(roles = "PATIENT")
-  void patientDirectoryExposesOnlyPublishedDestinationsAndTheirRouteIds() throws Exception {
+  void guestDirectoryRequiresPublishedVisitorSiteAndKeepsDestinationsScoped() throws Exception {
     UUID siteId = UUID.randomUUID();
-    IndoorMap map = draft(siteId, UUID.randomUUID(), UUID.randomUUID(), "Consultorio AR", null);
-    maps.saveDraft(map);
-    String filter = "$[?(@.siteId == '" + siteId + "')]";
-    mvc.perform(get("/api/v1/navigation/destinations")).andExpect(status().isOk())
-        .andExpect(jsonPath(filter).isEmpty());
-    commands.handle(new PublishMapVersionCommand(siteId, map.id(), map.modelVersionId()));
-    mvc.perform(get("/api/v1/navigation/destinations")).andExpect(status().isOk())
-        .andExpect(jsonPath(filter + ".nodeId").value(hasItem(map.destinations().getFirst().nodeId().toString())));
+    UUID otherSiteId = UUID.randomUUID();
+    IndoorMap chosen = draft(siteId, UUID.randomUUID(), UUID.randomUUID(), "Baño principal", null);
+    IndoorMap other = draft(otherSiteId, UUID.randomUUID(), UUID.randomUUID(), "Baño de otra sede", null);
+    maps.saveDraft(chosen);
+    maps.saveDraft(other);
+    String endpoint = "/api/v1/navigation/sites/" + siteId + "/destinations";
+    mvc.perform(get(endpoint).with(anonymous())).andExpect(status().isUnauthorized());
+    commands.handle(new PublishMapVersionCommand(siteId, chosen.id(), chosen.modelVersionId()));
+    commands.handle(new PublishMapVersionCommand(otherSiteId, other.id(), other.modelVersionId()));
+    mvc.perform(get(endpoint).with(anonymous())).andExpect(status().isUnauthorized());
+
+    jdbc.update("""
+        INSERT INTO planning_clinics (id, owner_user_id, name, code, contact_email)
+        SELECT ?, owner_user_id, 'Clínica de prueba', 'TEST', 'test@example.org'
+        FROM indoor_sites WHERE id = ? ON CONFLICT (owner_user_id) DO NOTHING
+        """, UUID.randomUUID(), siteId);
+    jdbc.update("""
+        UPDATE indoor_sites s SET clinic_id = c.id, visitor_visible = true
+        FROM planning_clinics c WHERE c.owner_user_id = s.owner_user_id AND s.id = ?
+        """, siteId);
+    mvc.perform(get(endpoint).with(anonymous())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].nodeId").value(chosen.destinations().getFirst().nodeId().toString()));
   }
 
   @Test

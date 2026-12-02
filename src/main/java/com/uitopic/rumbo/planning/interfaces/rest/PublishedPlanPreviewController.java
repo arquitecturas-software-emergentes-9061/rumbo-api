@@ -20,7 +20,7 @@ public class PublishedPlanPreviewController {
 
   @GetMapping(value = "/api/v1/sites/{siteId}/published-map/{modelVersionId}/plans/{planVersionId}/preview",
       produces = MediaType.IMAGE_PNG_VALUE)
-  @PreAuthorize("hasRole('PATIENT') or (hasRole('CLINIC_ADMIN') and @siteOwnerGuard.isOwner(authentication, #siteId))")
+  @PreAuthorize("((hasRole('PATIENT') or isAnonymous()) and @visitorSites.canVisit(#siteId)) or (hasRole('CLINIC_ADMIN') and @siteOwnerGuard.isOwner(authentication, #siteId))")
   public ResponseEntity<byte[]> preview(@PathVariable UUID siteId, @PathVariable UUID modelVersionId,
       @PathVariable UUID planVersionId) {
     return previews.preview(siteId, modelVersionId, planVersionId)

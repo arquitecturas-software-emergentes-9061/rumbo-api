@@ -62,9 +62,11 @@ class NotificationEventHandlersTest {
 
   @Test
   void anActivatedSubscriptionNotifiesItsOwnerWithThePlan() {
-    subscription.on(new SubscriptionActivatedEvent(user, PlanCode.PROFESSIONAL, now, now.plusSeconds(3600)));
+    UUID order = UUID.randomUUID();
+    subscription.on(new SubscriptionActivatedEvent(user, PlanCode.PROFESSIONAL, now, now.plusSeconds(3600), order));
 
-    verify(commands).handle(new CreateNotificationCommand(user, NotificationType.SUBSCRIPTION_ACTIVATED, "PROFESSIONAL"));
+    verify(commands).handle(new CreateNotificationCommand(user, NotificationType.SUBSCRIPTION_ACTIVATED, "PROFESSIONAL",
+        order, null));
   }
 
   @Test
@@ -72,7 +74,7 @@ class NotificationEventHandlersTest {
     doThrow(new IllegalStateException("database down")).when(commands).handle(any());
 
     assertThatCode(() -> account.on(new UserPasswordChangedEvent(user, now))).doesNotThrowAnyException();
-    assertThatCode(() -> subscription.on(new SubscriptionActivatedEvent(user, PlanCode.BASIC, now, now)))
+    assertThatCode(() -> subscription.on(new SubscriptionActivatedEvent(user, PlanCode.BASIC, now, now, UUID.randomUUID())))
         .doesNotThrowAnyException();
 
     assertThat(output).contains("Could not create PASSWORD_CHANGED notification for user " + user);

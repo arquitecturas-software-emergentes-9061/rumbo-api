@@ -33,7 +33,7 @@ class ConfirmPaymentCommandHandlerTest {
     assertThat(order.updatedAt()).isEqualTo(now);
     verify(subscriptions).save(argThat(s -> s.ownerUserId().equals(order.payerUserId()) && s.status() == SubscriptionStatus.ACTIVE
         && s.currentPeriodStart().equals(now) && s.currentPeriodEnd().equals(Instant.parse("2026-02-28T12:00:00Z"))));
-    verify(publisher).publishEvent(new SubscriptionActivatedEvent(order.payerUserId(), PlanCode.BASIC, now, Instant.parse("2026-02-28T12:00:00Z")));
+    verify(publisher).publishEvent(new SubscriptionActivatedEvent(order.payerUserId(), PlanCode.BASIC, now, Instant.parse("2026-02-28T12:00:00Z"), order.id()));
   }
   @Test void repeatedEventDoesNothing() {
     when(events.claim(anyString(), anyString(), eq(now))).thenReturn(false);

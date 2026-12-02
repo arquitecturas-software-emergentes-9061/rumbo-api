@@ -130,7 +130,11 @@ public class PublishedMapRepositoryImpl implements PublishedMapRepository {
 
   @Override
   @Transactional(readOnly = true)
-  public List<VisitorDestination> visitorDirectory() {
+  public List<VisitorDestination> visitorDirectory() { return visitorDirectory(null); }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<VisitorDestination> visitorDirectory(UUID siteId) {
     String sql = """
         SELECT d.id, m.site_id, s.name, d.node_id, f.floor_number, d.entry_type, d.name, d.specialty
         FROM map_destinations d
@@ -140,10 +144,11 @@ public class PublishedMapRepositoryImpl implements PublishedMapRepository {
         JOIN indoor_sites s ON s.id = m.site_id
         LEFT JOIN planning_floors f ON f.id = n.floor_id AND f.site_id = m.site_id
         WHERE v.status = 'PUBLISHED' AND n.node_type = 'DESTINATION'
-        ORDER BY s.name, d.name, d.id
-        """;
+        """ + (siteId == null ? "" : " AND s.id = :siteId") + " ORDER BY s.name, d.name, d.id";
+    var query = entityManager.createNativeQuery(sql);
+    if (siteId != null) query.setParameter("siteId", siteId);
     List<VisitorDestination> entries = new java.util.ArrayList<>();
-    for (Object result : entityManager.createNativeQuery(sql).getResultList()) {
+    for (Object result : query.getResultList()) {
       Object[] row = (Object[]) result;
       entries.add(new VisitorDestination((UUID) row[0], (UUID) row[1], (String) row[2],
           (UUID) row[3], (Integer) row[4], (String) row[5], (String) row[6], (String) row[7]));

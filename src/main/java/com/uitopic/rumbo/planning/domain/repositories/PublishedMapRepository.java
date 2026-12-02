@@ -9,6 +9,10 @@ import java.util.UUID;
 public interface PublishedMapRepository {
   List<VisitorDestination> visitorDirectory();
 
+  default List<VisitorDestination> visitorDirectory(UUID siteId) {
+    return siteId == null ? visitorDirectory() : visitorDirectory().stream().filter(entry -> siteId.equals(entry.siteId())).toList();
+  }
+
   record VisitorDestination(UUID id, UUID siteId, String siteName, UUID nodeId,
                             Integer floor, String kind, String name, String specialty) {}
 

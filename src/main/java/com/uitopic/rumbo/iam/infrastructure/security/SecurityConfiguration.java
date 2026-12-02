@@ -73,6 +73,10 @@ public class SecurityConfiguration {
         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
         .requestMatchers(HttpMethod.POST, PUBLIC_AUTH_ENDPOINTS).permitAll()
         .requestMatchers(HttpMethod.POST, "/api/v1/subscriptions/stripe/webhook").permitAll()
+        .requestMatchers(HttpMethod.GET, "/api/v1/visitor-sites", "/api/v1/sites/*/published-map",
+          "/api/v1/sites/*/published-map/*/plans/*/preview", "/api/v1/sites/*/routes",
+          "/api/v1/navigation/sites/*/destinations", "/api/v1/navigation/sites/*/beacons").permitAll()
+        .requestMatchers(HttpMethod.POST, "/api/v1/navigation/sites/*/position").permitAll()
         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
         .requestMatchers(HttpMethod.POST, QUOTA_DECIDED_CREATIONS).authenticated()
         .requestMatchers(HttpMethod.POST, SUBSCRIPTION_BOUND_WRITES).access(subscriptions)

@@ -55,8 +55,9 @@ class PublishedModelsControllerIntegrationTest {
     var first = draft(null);
     var patient = caller(UUID.randomUUID(), UserRole.PATIENT);
     String url = url(first.siteId());
-    mvc.perform(get(url).with(patient)).andExpect(status().isNotFound());
+    mvc.perform(get(url).with(patient)).andExpect(status().isForbidden());
     commands.handle(new PublishMapVersionCommand(first.siteId(), first.id(), first.modelVersionId()));
+    enableVisitors(first.siteId());
     String etag = "\"map-" + first.modelVersionId() + "\"";
     mvc.perform(get(url).with(patient)).andExpect(status().isOk())
       .andExpect(header().string("ETag", etag))
@@ -90,12 +91,25 @@ class PublishedModelsControllerIntegrationTest {
     var draftOnly = draft(null);
     commands.handle(new PublishMapVersionCommand(published.siteId(), published.id(), published.modelVersionId()));
     UUID owner = jdbc.queryForObject("SELECT owner_user_id FROM indoor_sites WHERE id = ?", UUID.class, published.siteId());
+    enableVisitors(published.siteId());
     mvc.perform(get("/api/v1/published-sites")).andExpect(status().isUnauthorized());
     mvc.perform(get("/api/v1/published-sites").with(caller(UUID.randomUUID(), UserRole.PATIENT)))
       .andExpect(status().isOk()).andExpect(jsonPath("$[*].id", hasItem(published.siteId().toString())))
       .andExpect(jsonPath("$[*].id", not(hasItem(draftOnly.siteId().toString()))));
     mvc.perform(get("/api/v1/published-sites").with(caller(owner, UserRole.CLINIC_ADMIN)))
       .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+  }
+
+  private void enableVisitors(UUID siteId) {
+    jdbc.update("""
+        INSERT INTO planning_clinics (id, owner_user_id, name, code, contact_email)
+        SELECT ?, owner_user_id, 'Test clinic', 'TEST', 'test@example.org'
+        FROM indoor_sites WHERE id = ? ON CONFLICT (owner_user_id) DO NOTHING
+        """, UUID.randomUUID(), siteId);
+    jdbc.update("""
+        UPDATE indoor_sites s SET clinic_id = c.id, visitor_visible = true
+        FROM planning_clinics c WHERE c.owner_user_id = s.owner_user_id AND s.id = ?
+        """, siteId);
   }
 
   private String url(UUID site) { return "/api/v1/sites/" + site + "/published-map"; }

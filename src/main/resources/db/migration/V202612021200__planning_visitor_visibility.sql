@@ -1,0 +1,1 @@
+ALTER TABLE indoor_sites ADD COLUMN visitor_visible BOOLEAN NOT NULL DEFAULT FALSE;

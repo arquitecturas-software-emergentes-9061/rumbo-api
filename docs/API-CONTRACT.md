@@ -472,6 +472,19 @@ Enterprise returns `409 PLAN_REQUIRES_SALES_CONTACT`, and an administrator witho
 a registered clinic returns `409 ORGANIZATION_REQUIRED`. Provider failures retain
 the existing `503 PAYMENTS_UNAVAILABLE` / `502 PAYMENT_PROVIDER_ERROR` behavior.
 
+After paying or cancelling, Stripe returns the payer to
+`rumbo.subscriptions.checkout.success-url` or `.cancel-url` (`CHECKOUT_SUCCESS_URL`,
+`CHECKOUT_CANCEL_URL`), with `{ORDER_ID}` replaced by the order id. Both come only
+from configuration, never from the request. Locally they default to
+`http://localhost:4200/subscriptions/payment-result?...`; the `rumbo-api-demo` profile
+defaults them to `https://rumbo-web-rho.vercel.app/subscriptions/payment-result?...`.
+With Stripe enabled the API does not start if a return URL is not an absolute
+`http(s)` URL or lacks `{ORDER_ID}`. A URL on `localhost`, `127.x`, `0.0.0.0` or `::1`
+is only logged as a warning, except where
+`rumbo.subscriptions.checkout.require-public-return-urls=true` (only the demo profile):
+there it stops the start, so a deploy with local return URLs fails its health check
+on purpose. The redirect does not confirm anything: only the signed webhook does.
+
 `GET /api/v1/subscriptions/payment-orders/{orderId}` returns `200` only to the
 order's owner; foreign or missing orders return `404 PAYMENT_ORDER_NOT_FOUND`.
 Its response includes `orderId`, `organization`, `planCode`, `status`, `amount`,

@@ -60,7 +60,8 @@ class PublishedModelsControllerIntegrationTest {
     enableVisitors(first.siteId());
     String etag = "\"map-" + first.modelVersionId() + "\"";
     mvc.perform(get(url).with(patient)).andExpect(status().isOk())
-      .andExpect(header().string("ETag", etag))
+      .andExpect(header().stringValues("ETag", etag))
+      .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-transform")))
       .andExpect(jsonPath("$.status").value("PUBLISHED"))
       .andExpect(jsonPath("$.plans[0].floorId").value(first.plans().getFirst().floorId().toString()))
       .andExpect(jsonPath("$.nodes.length()").value(2))

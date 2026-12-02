@@ -45,6 +45,6 @@ public class ConfirmPaymentCommandHandler {
     orders.save(order);
     subscriptions.save(subscription);
     publisher.publishEvent(new SubscriptionActivatedEvent(subscription.ownerUserId(), subscription.planCode(),
-        subscription.currentPeriodStart(), subscription.currentPeriodEnd()));
+        subscription.currentPeriodStart(), subscription.currentPeriodEnd(), order.id()));
   }
 }

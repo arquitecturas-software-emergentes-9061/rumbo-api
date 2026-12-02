@@ -98,11 +98,13 @@ public class PublishedModelsController {
     if (view.isEmpty()) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(
         ProblemDetails.of(HttpStatus.NOT_FOUND, "PUBLISHED_MAP_NOT_FOUND", "No published map is available"));
     String etag = "\"map-" + view.get().graph().modelVersionId() + "\"";
-    var cache = CacheControl.noCache().cachePrivate();
-    // checkNotModified already writes ETag to the servlet response; adding it again
-    // produces two values on a real HTTP connection and breaks client revalidation.
+    // no-transform: a proxy that compresses the response (Cloudflare on Render) must not turn the ETag into a weak
+    // one, because the mobile app compares it with the version it synchronized.
+    var cache = CacheControl.noCache().cachePrivate().noTransform();
+    // checkNotModified already writes ETag to the servlet response on every GET, for 304 and for 200; adding it
+    // again produces two values on a real HTTP connection ("map-x", "map-x") and the app rejects the map.
     if (request.checkNotModified(etag)) return ResponseEntity.status(HttpStatus.NOT_MODIFIED).cacheControl(cache).build();
-    return ResponseEntity.ok().cacheControl(cache).eTag(etag).body(ModelResource.from(view.get()));
+    return ResponseEntity.ok().cacheControl(cache).body(ModelResource.from(view.get()));
   }
 
   @ExceptionHandler(InvalidPublishedMapDataException.class)

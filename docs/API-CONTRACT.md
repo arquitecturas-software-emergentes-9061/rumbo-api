@@ -359,6 +359,10 @@ Notifications are created after the originating transaction commits, from these 
   needs the `postgres` profile; on `demo` the site events notify nobody.
 - **Once per event.** Site notifications carry `siteId` and the id of their source event (report id or version id).
   The same event delivered twice creates one notification per administrator (unique index on source and recipient).
+- **Recovery of subscription notices.** `SUBSCRIPTION_ACTIVATED` carries the id of its payment order, so it is
+  created once. If it cannot be created when the payment commits, a job creates it later with the date of the
+  payment: every 5 minutes, for payments of the last 7 days made after this identification existed. It is turned
+  off with `rumbo.communications.subscription-notices.reconciliation.enabled=false`.
 - **Text.** `detail` is a datum, never display text. The API also returns `title` and `message`, rendered in Spanish,
   or in English when the first language of `Accept-Language` is English. Clients may use them or localize from
   `type`. A failure creating a notification is logged and never affects the event that caused it.
@@ -389,6 +393,17 @@ at `nextAttemptAt`) or `FAILED`. `SENT` and `FAILED` are final, and then `nextAt
   with `rumbo.communications.delivery.scheduler.enabled=false`.
 
 Not covered yet: push delivery, and notices about beacons, which need an event from Planning.
+
+### Password recovery delivery (PR-40 / US-28)
+
+The existing public `POST /api/v1/password-recovery/requests` returns an empty 202 for known and unknown
+addresses. Communications delivers instructions over SMTP after the IAM transaction commits when
+`RECOVERY_MAIL_ENABLED=true`. A transport failure keeps that neutral response; 202 never confirms delivery.
+`POST /api/v1/password-recovery/confirmations` accepts `resetToken` and `newPassword`, returns 204 on success
+or 400 for an invalid/expired/used token, and revokes existing sessions. Neither response exposes the token.
+Delivery setup, local Mailpit usage, tests and operational limits are documented in `docs/PR-40.md`.
+
+Recovery reuses the operational SMTP adapter when enabled, and otherwise uses a private instance of that same adapter. Enabling recovery alone does not enable operational EMAIL notifications. Both paths share the SMTP settings and a single health contributor; secret recovery links never enter notification persistence or retries.
 
 ## Subscription checkout and payment orders (PR-79 v3)
 
@@ -600,6 +615,35 @@ second rating of the same session, changes nothing. The comment of the visitor i
 not part of the event. A report may come without session, node or position; a
 position needs `x`, `y` and its `floorId`. Categories: `BLOCKED_PATH`,
 `WRONG_DIRECTIONS`, `MAP_MISMATCH`, `SIGNAL_LOST`, `ACCESSIBILITY_BARRIER`, `OTHER`.
+
+### Registration
+
+A `PATIENT` may send feedback for any site with a published map; a `CLINIC_ADMIN`, only for an own one (403
+otherwise). It stores no account. The device generates `id`: sending the same content again answers 200 instead of
+201 and never duplicates the report or its notice. The server sets the date. Send the navigation events of the
+session first.
+
+| Endpoint | Body |
+|---|---|
+| `POST /api/v1/analytics/navigation-ratings` | `id`, `navigationSessionId`, `siteId`, `score` (integer 1–5), `destinationNodeReference?`, `comment?` |
+| `POST /api/v1/analytics/incident-reports` | `id`, `siteId`, `category`, `navigationSessionId?`, `floorId?`, `nodeReference?`, `x?`, `y?`, `comment?` |
+
+`comment` has at most 500 characters. References are node ids of the published map; a node or a position (plan
+units) needs `floorId`.
+
+| Error | When |
+|---|---|
+| 400 `VALIDATION_FAILED`, `MALFORMED_REQUEST` | missing, malformed or out of range values |
+| 409 `FEEDBACK_CONFLICT` | the `id` was already used with other content |
+| 409 `SESSION_ALREADY_RATED` | the session has another rating |
+| 409 `SESSION_NOT_FINISHED` | the session has no `NAVIGATION_FINISHED` on the site |
+| 422 `SESSION_SITE_MISMATCH` | the session has no facts on the site (for a rating, only if it has them on another) |
+| 422 `INVALID_FEEDBACK_LOCATION` | site without published map, or destination, floor, node or position outside it |
+
+`GET /api/v1/analytics/incident-reports/{reportId}?siteId` returns a report **with its comment** to the owner of the
+site; 404 `INCIDENT_REPORT_NOT_FOUND` if it is not from that site.
+
+### Reads
 
 Every read below requires the CLINIC_ADMIN who owns `siteId` (401 without token,
 403 otherwise) and uses the half-open period `[from, to)` of the summary.

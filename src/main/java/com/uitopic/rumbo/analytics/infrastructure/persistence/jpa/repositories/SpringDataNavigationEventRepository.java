@@ -8,4 +8,11 @@ import java.util.UUID;
 
 public interface SpringDataNavigationEventRepository extends JpaRepository<NavigationEventJpaEntity, UUID> {
   boolean existsByNavigationSessionIdAndEventType(UUID navigationSessionId, NavigationEventType eventType);
+
+  boolean existsByNavigationSessionId(UUID navigationSessionId);
+
+  boolean existsByNavigationSessionIdAndSiteId(UUID navigationSessionId, UUID siteId);
+
+  boolean existsByNavigationSessionIdAndSiteIdAndEventType(UUID navigationSessionId, UUID siteId,
+                                                           NavigationEventType eventType);
 }

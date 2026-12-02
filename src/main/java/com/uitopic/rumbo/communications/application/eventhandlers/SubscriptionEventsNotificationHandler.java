@@ -25,7 +25,7 @@ public class SubscriptionEventsNotificationHandler {
   public void on(SubscriptionActivatedEvent event) {
     try {
       commands.handle(new CreateNotificationCommand(event.ownerUserId(), NotificationType.SUBSCRIPTION_ACTIVATED,
-          event.planCode().name()));
+          event.planCode().name(), event.paymentOrderId(), null));
     } catch (RuntimeException failure) {
       LOGGER.error("Could not create subscription notification for user {}", event.ownerUserId(), failure);
     }

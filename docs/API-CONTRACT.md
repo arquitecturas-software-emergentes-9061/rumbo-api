@@ -313,6 +313,7 @@ the ownership scope. Clients cannot choose the owner or link another account's c
 | PUT `/api/v1/sites/{siteId}` | Same fields as POST | 200 with the updated site |
 | GET `/api/v1/sites/{siteId}/floors` | — | 200 with registered floors ordered by level |
 | POST `/api/v1/sites/{siteId}/floors` | Integer `number`, `name`, optional `description` | 201 with the floor and its server-generated ID |
+| PUT `/api/v1/sites/{siteId}/floors/{floorId}` | Integer `number`, `name`, optional `description` | 200 with the updated floor. The ID and site are preserved. A missing floor or a floor from another site returns 404. |
 
 The site response contains `id`, `name`, `address` and `clinicId`. The API retains
 support for name-only site requests. Registering a clinic links previously

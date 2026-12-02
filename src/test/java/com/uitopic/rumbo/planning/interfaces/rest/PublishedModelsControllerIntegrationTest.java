@@ -65,6 +65,17 @@ class PublishedModelsControllerIntegrationTest {
       .andExpect(jsonPath("$.plans[0].floorId").value(first.plans().getFirst().floorId().toString()))
       .andExpect(jsonPath("$.nodes.length()").value(2))
       .andExpect(jsonPath("$.destinations[0].name").value("Reception"));
+    var zipped = mvc.perform(get(url).with(patient).header("Accept-Encoding", "gzip"))
+      .andExpect(status().isOk())
+      .andExpect(header().string("Content-Encoding", "gzip"))
+      .andExpect(header().stringValues("ETag", etag))
+      .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("application/json")))
+      .andReturn().getResponse().getContentAsByteArray();
+    try (var unzip = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(zipped))) {
+      String json = new String(unzip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+      org.hamcrest.MatcherAssert.assertThat(json, containsString("\"modelVersionId\":\"" + first.modelVersionId() + "\""));
+    }
+    mvc.perform(get(url).with(patient)).andExpect(header().doesNotExist("Content-Encoding"));
     mvc.perform(get(url).with(patient).header("If-None-Match", etag))
       .andExpect(status().isNotModified()).andExpect(content().string(""))
       .andExpect(header().stringValues("ETag", etag));

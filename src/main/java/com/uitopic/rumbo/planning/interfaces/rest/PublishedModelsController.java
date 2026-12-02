@@ -14,11 +14,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.List;
+import java.util.zip.GZIPOutputStream;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,7 +38,11 @@ import org.springframework.web.context.request.WebRequest;
 @SecurityRequirement(name = "bearerAuth")
 public class PublishedModelsController {
   private final PublishedModelQueryService queries;
-  public PublishedModelsController(PublishedModelQueryService queries) { this.queries = queries; }
+  private final ObjectMapper json;
+  public PublishedModelsController(PublishedModelQueryService queries, ObjectMapper json) {
+    this.queries = queries;
+    this.json = json;
+  }
 
   @GetMapping("/api/v1/published-sites")
   @PreAuthorize("hasAnyRole('PATIENT', 'CLINIC_ADMIN')")
@@ -66,7 +76,7 @@ public class PublishedModelsController {
       content = @Content(schema = @Schema(implementation = ModelResource.class)))
   @ApiResponse(responseCode = "304", description = "The cached official version is still current")
   @ApiResponse(responseCode = "404", description = "No published map is available")
-  public ResponseEntity<?> current(@PathVariable UUID siteId, WebRequest request) {
+  public ResponseEntity<?> current(@PathVariable UUID siteId, WebRequest request) throws IOException {
     var view = queries.current(siteId);
     if (view.isEmpty()) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(
         ProblemDetails.of(HttpStatus.NOT_FOUND, "PUBLISHED_MAP_NOT_FOUND", "No published map is available"));
@@ -77,7 +87,33 @@ public class PublishedModelsController {
     // checkNotModified already writes ETag to the servlet response on every GET, for 304 and for 200; adding it
     // again produces two values on a real HTTP connection ("map-x", "map-x") and the app rejects the map.
     if (request.checkNotModified(etag)) return ResponseEntity.status(HttpStatus.NOT_MODIFIED).cacheControl(cache).build();
-    return ResponseEntity.ok().cacheControl(cache).body(ModelResource.from(view.get()));
+    byte[] body = json.writeValueAsBytes(ModelResource.from(view.get()));
+    var response = ResponseEntity.ok().cacheControl(cache).contentType(MediaType.APPLICATION_JSON)
+        .varyBy(HttpHeaders.ACCEPT_ENCODING);
+    // The Render edge compresses with brotli; Cloudflare then re-encodes it for clients that only accept gzip (the
+    // mobile app) and turns the ETag into W/"map-x". A body that is already gzip-encoded is passed through untouched.
+    if (!acceptsGzip(request.getHeader(HttpHeaders.ACCEPT_ENCODING))) return response.body(body);
+    return response.header(HttpHeaders.CONTENT_ENCODING, "gzip").body(gzip(body));
+  }
+
+  static boolean acceptsGzip(String acceptEncoding) {
+    if (acceptEncoding == null) return false;
+    for (String coding : acceptEncoding.split(",")) {
+      String[] parts = coding.trim().split(";");
+      if (!parts[0].trim().equalsIgnoreCase("gzip")) continue;
+      for (int i = 1; i < parts.length; i++) {
+        String param = parts[i].trim().replace(" ", "");
+        if (param.equals("q=0") || param.matches("q=0\\.0{1,3}")) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private static byte[] gzip(byte[] body) throws IOException {
+    var out = new ByteArrayOutputStream(body.length / 4 + 64);
+    try (var zip = new GZIPOutputStream(out)) { zip.write(body); }
+    return out.toByteArray();
   }
 
   @ExceptionHandler(InvalidPublishedMapDataException.class)

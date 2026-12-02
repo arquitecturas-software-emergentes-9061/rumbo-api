@@ -1,5 +1,6 @@
 package com.uitopic.rumbo.planning.interfaces.rest;
 
+import com.uitopic.rumbo.planning.application.internal.exceptions.PlanningFloorNotFoundException;
 import com.uitopic.rumbo.planning.application.internal.exceptions.PlanningSiteNotFoundException;
 import com.uitopic.rumbo.planning.domain.exceptions.ClinicStructureConflictException;
 import com.uitopic.rumbo.shared.interfaces.rest.ProblemDetails;
@@ -15,6 +16,10 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 public class ClinicStructureExceptionHandler {
   @ExceptionHandler(PlanningSiteNotFoundException.class)
   ProblemDetail notFound() { return ProblemDetails.of(HttpStatus.NOT_FOUND,"PLANNING_RESOURCE_NOT_FOUND","Site not found"); }
+  @ExceptionHandler(PlanningFloorNotFoundException.class)
+  ProblemDetail floorNotFound() {
+    return ProblemDetails.of(HttpStatus.NOT_FOUND, "PLANNING_RESOURCE_NOT_FOUND", "Floor not found in this site");
+  }
   @ExceptionHandler(ClinicStructureConflictException.class)
   ProblemDetail conflict(ClinicStructureConflictException error) {
     var problem = ProblemDetails.of(HttpStatus.CONFLICT,error.code(),error.getMessage());

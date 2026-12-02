@@ -1,5 +1,6 @@
 package com.uitopic.rumbo.planning.application.internal.commandservices;
 
+import com.uitopic.rumbo.planning.application.internal.exceptions.PlanningFloorNotFoundException;
 import com.uitopic.rumbo.planning.application.internal.exceptions.PlanningSiteNotFoundException;
 import com.uitopic.rumbo.planning.domain.model.aggregates.Clinic;
 import com.uitopic.rumbo.planning.domain.model.entities.Floor;
@@ -35,5 +36,12 @@ public class ClinicStructureCommandServiceImpl implements ClinicStructureCommand
     if (!sites.isOwnedBy(siteId, owner)) throw new PlanningSiteNotFoundException();
     quotas.check(owner, QuotaResource.FLOOR);
     return structure.createFloor(new Floor(UUID.randomUUID(), siteId, number, name, description));
+  }
+
+  @Override @Transactional
+  public Floor updateFloor(UUID owner, UUID siteId, UUID floorId, int number, String name, String description) {
+    if (!sites.isOwnedBy(siteId, owner)) throw new PlanningSiteNotFoundException();
+    return structure.updateFloor(new Floor(floorId, siteId, number, name, description))
+        .orElseThrow(PlanningFloorNotFoundException::new);
   }
 }
